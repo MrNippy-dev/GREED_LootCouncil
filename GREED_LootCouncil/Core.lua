@@ -573,3 +573,67 @@ end)
 f:Hide()
 
 f:HookScript("OnShow",permissions)
+
+-- Independent, movable launcher available to every addon user.
+local launcher=CreateFrame("Button","GREEDLootCouncilLauncher",UIParent,"BackdropTemplate")
+launcher:SetSize(42,42)
+launcher:SetPoint("CENTER",UIParent,"CENTER",300,-160)
+launcher:SetFrameStrata("MEDIUM")
+launcher:SetClampedToScreen(true)
+launcher:SetMovable(true)
+launcher:EnableMouse(true)
+launcher:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=2})
+launcher:SetBackdropColor(.067,.071,.08,1)
+launcher:SetBackdropBorderColor(.79,.64,.39,1)
+local mark=launcher:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+mark:SetPoint("CENTER"); mark:SetText("G"); mark:SetTextColor(.92,.74,.43)
+local font,size,flags=mark:GetFont()
+if font then mark:SetFont(font,26,flags) end
+local moving=false
+local function stopLauncher(self)
+ if not moving then return end
+ moving=false
+ self:StopMovingOrSizing()
+ local x,y=self:GetCenter()
+ local px,py=UIParent:GetCenter()
+ if x and y and px and py then
+  GREEDLootDB=GREEDLootDB or {}
+  GREEDLootDB.launcher={x=x-px,y=y-py}
+  self:ClearAllPoints()
+  self:SetPoint("CENTER",UIParent,"CENTER",x-px,y-py)
+ end
+end
+launcher:SetScript("OnMouseDown",function(self,key)
+ if key=="LeftButton" and IsControlKeyDown() then
+  moving=true; GameTooltip:Hide(); self:StartMoving()
+ end
+end)
+launcher:SetScript("OnMouseUp",function(self,key)
+ if key~="LeftButton" then return end
+ if moving then stopLauncher(self); return end
+ if not IsControlKeyDown() and self:IsMouseOver() then f:SetShown(not f:IsShown()) end
+end)
+launcher:SetScript("OnHide",stopLauncher)
+launcher:SetScript("OnEnter",function(self)
+ self:SetBackdropBorderColor(1,.82,.46,1)
+ if moving then return end
+ GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+ GameTooltip:AddLine("GREED Loot Council",.92,.74,.43)
+ GameTooltip:AddLine("Left-click: Open / close loot window",1,1,1)
+ GameTooltip:AddLine("Ctrl + left-drag: Move icon",.8,.8,.8)
+ GameTooltip:Show()
+end)
+launcher:SetScript("OnLeave",function(self)
+ self:SetBackdropBorderColor(.79,.64,.39,1)
+ if GameTooltip:GetOwner()==self then GameTooltip:Hide() end
+end)
+local launcherEvents=CreateFrame("Frame")
+launcherEvents:RegisterEvent("ADDON_LOADED")
+launcherEvents:SetScript("OnEvent",function(self,event,name)
+ if name~=addon then return end
+ local pos=GREEDLootDB and GREEDLootDB.launcher
+ if type(pos)=="table" and type(pos.x)=="number" and type(pos.y)=="number" then
+  launcher:ClearAllPoints(); launcher:SetPoint("CENTER",UIParent,"CENTER",pos.x,pos.y)
+ end
+ self:UnregisterEvent("ADDON_LOADED")
+end)
