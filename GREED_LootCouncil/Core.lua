@@ -193,6 +193,9 @@ local function equipped(link,unit)
 end
 local function leader() return isMaster() end
 local responses={}
+local notes={}
+local versions={}
+local version="0.8.0"
 local active=false
 local test=false
 local refresh
@@ -255,6 +258,10 @@ refresh=function()
    b.cols={}
    for j,x in ipairs({32,257,382}) do local t=label(b,"",x,-6); t:SetWidth(({215,115,370,90})[j]); t:SetJustifyH("LEFT"); t:SetWordWrap(false); b.cols[j]=t end
    b.classIcon=b:CreateTexture(nil,"ARTWORK"); b.classIcon:SetSize(20,20); b.classIcon:SetPoint("LEFT",6,0)
+   b.requestHover=CreateFrame("Button",nil,b); b.requestHover:SetPoint("TOPLEFT",250,0); b.requestHover:SetSize(125,30)
+   b.requestHover:SetScript("OnEnter",function(self) local n=notes[b.candidate]; if n and n~="" then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:AddLine("Response note",.92,.74,.43); GameTooltip:AddLine(n,1,1,1,true); GameTooltip:Show() end end)
+   b.requestHover:SetScript("OnLeave",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)
+   b.requestHover:SetScript("OnClick",function() selected=b.candidate; refresh() end)
    b.gearParts={}
    for k=1,2 do
     local part=CreateFrame("Button",nil,b)
@@ -288,7 +295,7 @@ refresh=function()
    b.cols[1]:SetText(name); b.cols[1]:SetTextColor(c and c.r or .9,c and c.g or .9,c and c.b or .9)
    local coords=class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
    if coords then b.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"); b.classIcon:SetTexCoord(unpack(coords)); b.classIcon:Show() else b.classIcon:Hide() end
-   local req=responses[name]; b.cols[2]:SetText(req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)
+   local req=responses[name]; b.cols[2]:SetText((req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)..(notes[name] and notes[name]~="" and " *" or ""))
    if req=="++" then b.cols[2]:SetTextColor(.48,.86,.61) elseif req=="+" then b.cols[2]:SetTextColor(.9,.7,.36) else b.cols[2]:SetTextColor(.65,.68,.73) end
    local value=gear[name] or "Unavailable"
    local first,second=value:match("^(.-) / (.+)$")
@@ -324,7 +331,7 @@ local function announce()
  if not leader() then print("GREED: Raid leader or assistant required."); return end
  local link=item:GetText()
  if not link:find("|Hitem:",1,true) then print("GREED: Paste an item link first."); return end
- responses={}; gear={}; votes={}; ballots={}; selected=nil; offset=0; sessionLink=link; incoming=link; host=mine(); sessionID=tostring(time()).."-"..tostring(math.random(1000,9999)); liveCouncil={}; for n in pairs(GREEDLootDB.council) do liveCouncil[short(n)]=true end; active=true; test=false; refresh()
+ responses={}; notes={}; gear={}; votes={}; ballots={}; selected=nil; offset=0; sessionLink=link; incoming=link; host=mine(); sessionID=tostring(time()).."-"..tostring(math.random(1000,9999)); liveCouncil={}; for n in pairs(GREEDLootDB.council) do liveCouncil[short(n)]=true end; active=true; test=false; refresh()
  send("START\t"..sessionID.."\t"..link)
  for n in pairs(liveCouncil) do send("COUNCIL\t"..sessionID.."\t"..n) end
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass",groupChannel())
@@ -335,7 +342,7 @@ button(body,"Previous",8,-425,85,function() offset=offset-pageSize(); refresh() 
 button(body,"Next",98,-425,85,function() offset=offset+pageSize(); refresh() end)
 local function clearLoot()
  active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
- responses={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
+ responses={}; notes={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
  item:SetText(""); if #lootQueue>0 then insertLootLink(table.remove(lootQueue,1)) end; hideTips(); refresh()
 end
 local function recordAward(custom)
@@ -479,6 +486,8 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  elseif event=="CHAT_MSG_ADDON" then
   if msg~=prefix or (channel~="RAID" and channel~="PARTY") or type(sender)~="string" or type(author)~="string" then return end
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
+  if op=="VERSION_QUERY" then if raidUnit(author) and not isMe(author) then send("VERSION_REPLY\t0\t"..version) end; return end
+  if op=="VERSION_REPLY" then if raidUnit(author) and data:match("^%d+%.%d+%.%d+$") then versions[UnitName(raidUnit(author))]=data end; return end
   if op=="ADMIN" and ownerName(author) then
    local action,n=data:match("^(%a+)\t(.+)$")
    local k=nameKey(n)
@@ -489,7 +498,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    return
   end
   if op=="START" and authorized(author) and not isMe(author) and data:find("|Hitem:",1,true) then
-   sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
+   sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; notes={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
   elseif id==sessionID and active and not test then
    if op=="VIEWGEAR" and authorized(author) and short(author)==short(host) then local n,g=data:match("^([^\t]+)\t(.*)$"); if n and responses[n] then gear[n]=g; refresh() end
    elseif op=="GEAR" then for n in pairs(responses) do if short(n)==short(author) then gear[n]=data end end; refresh()
@@ -502,11 +511,12 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    if sessionID and active and sessionLink==link and short(host)==short(sender) then return end
    incoming=link; host=sender; sessionID=nil; ballots={}; liveCouncil={}
    if true then
-    sessionLink=link; item:SetText(link); responses={}; gear={}; votes={}; selected=nil; offset=0; active=true; test=false; refresh()
+    sessionLink=link; item:SetText(link); responses={}; notes={}; gear={}; votes={}; selected=nil; offset=0; active=true; test=false; refresh()
     if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
    end
   end
  elseif (active or incoming) and not test and request and type(sender)=="string" then
+   notes[sender]=msg:match("^%s*%+%+?%s*(.-)%s*$") or ""
    msg=request
   responses[sender]=msg; if msg~="-" and not isMe(sender) and active then enqueue(sender) end; if isMe(sender) and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and responses[sender]~="-" then
@@ -611,17 +621,46 @@ historyScroll:SetScript("OnUpdate",function(_,elapsed)
  historyElapsed=0
  if historyDay~=date("%Y-%m-%d") or historyCount~=#(GREEDLootDB.history or {}) then renderHistory(historyDay~=date("%Y-%m-%d")) end
 end)
+local lootPicker=CreateFrame("Frame",nil,extra)
+lootPicker:SetPoint("TOPLEFT",12,-90); lootPicker:SetPoint("BOTTOMRIGHT",-12,12)
+local lootButtons={}
+local detected={}
+local function scanLoot()
+ detected={}
+ if not isMaster() or not GetNumLootItems or not GetLootSlotLink then return end
+ for i=1,GetNumLootItems() do local link=GetLootSlotLink(i); local _,_,_,_,quality=GetLootSlotInfo(i); if link and quality and quality>=3 then detected[#detected+1]=link end end
+end
+local function renderLoot()
+ for i,b in ipairs(lootButtons) do b:Hide() end
+ for i,link in ipairs(detected) do
+  local b=lootButtons[i]
+  if not b then b=button(lootPicker,"",0,-(i-1)*34,650,function(self) if not isMaster() or active then print("GREED: Finish the current roll first."); return end; insertLootLink(self.link); f.page="Loot Council"; extra:Hide(); body:Show() end); lootButtons[i]=b; b:HookScript("OnEnter",function(self) showGearTip(self,self.link) end); b:HookScript("OnLeave",hideTips) end
+  b.link=link; b:SetText(link); b:Show()
+ end
+end
+local lootEvents=CreateFrame("Frame"); lootEvents:RegisterEvent("LOOT_OPENED"); lootEvents:SetScript("OnEvent",function() scanLoot(); if isMaster() and #detected>0 then print("GREED: "..#detected.." rare/epic loot items detected. Open the Detected loot tab.") end; if f.page=="Detected loot" then renderLoot() end end)
+local versionText=label(extra,"",12,-95); versionText:SetWidth(1000); versionText:SetJustifyH("LEFT")
+local function renderVersions()
+ local lines={}; for i=1,GetNumGroupMembers() do local u=IsInRaid() and "raid"..i or (i==GetNumGroupMembers() and "player" or "party"..i); local n=UnitName(u); if n then local v=UnitIsUnit(u,"player") and version or versions[n]; lines[#lines+1]=n.."  -  "..(v and (v..(v==version and " (matching)" or " (different version)")) or "No response") end end; table.sort(lines); versionText:SetText(table.concat(lines,"\n"))
+end
+local versionButton=button(extra,"Check versions",12,-50,160,function() versions={}; send("VERSION_QUERY\t0"); renderVersions() end)
+versionText:Hide(); versionButton:Hide(); lootPicker:Hide()
+extra:HookScript("OnUpdate",function(self,elapsed) if f.page~="Versions" then return end; self.elapsed=(self.elapsed or 0)+elapsed; if self.elapsed>1 then self.elapsed=0; renderVersions() end end)
 local function page(name)
  if not isMaster() then return end
  for n,b in pairs(f.tabButtons or {}) do b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .28,n==name and .65 or .29,n==name and .36 or .33,1) end
  f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
- historyScroll:Hide()
+ historyScroll:Hide(); lootPicker:Hide(); versionText:Hide(); versionButton:Hide()
  entry:SetShown(name=="Council Members")
  for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
  if name=="Council Members" then
   local names={}; for n in pairs(GREEDLootDB.council or {}) do names[#names+1]=n end; table.sort(names)
   info:SetText("Local council members: "..table.concat(names,", ").."\nEnter a character name to toggle membership.")
   f.extraButtons[1]:Show()
+ elseif name=="Detected loot" then
+  info:SetText("Detected rare and epic loot - select an item to prepare its announcement."); lootPicker:Show(); renderLoot()
+ elseif name=="Versions" then
+  info:SetText("GREED addon versions - no response does not prove the addon is absent."); versionText:Show(); versionButton:Show(); versions={}; send("VERSION_QUERY\t0"); renderVersions()
  elseif name=="History" then
   historyScroll:Show(); renderHistory(true)
  elseif name=="Settings" then
@@ -637,7 +676,7 @@ f.extraButtons={
  button(extra,"Scale +",122,-60,100,function() f:SetScale(math.min(1.5,f:GetScale()+.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
 }
-for i,name in ipairs({"Loot Council","History","Settings"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
+for i,name in ipairs({"Loot Council","History","Settings","Detected loot","Versions"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
 controls[#controls+1]=button(body,"Test session",320,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
 local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
