@@ -62,8 +62,21 @@ local votes={}
 local selected
 local offset=0
 local sessionLink
+local incoming
+local host
+local sessionID
+local ballots={}
+local liveCouncil={}
+local prefix="GREEDLC"
+local function send(payload)
+ if C_ChatInfo and C_ChatInfo.SendAddonMessage and IsInRaid() and #payload<=240 then C_ChatInfo.SendAddonMessage(prefix,payload,"RAID") end
+end
+local function short(n) return n and Ambiguate(n,"none") end
+local function mine() return UnitName("player") end
+local function council(n) return liveCouncil[short(n)] or short(n)==short(host) end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
 local function equipped(link)
+ if not link then return "Unavailable" end
  local _,_,_,_,_,_,_,_,loc=GetItemInfo(link)
  local out={}
  for _,slot in ipairs(slotMap[loc] or {}) do out[#out+1]=GetInventoryItemLink("player",slot) or "Empty" end
@@ -98,7 +111,7 @@ local function refresh()
    if coords then b.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"); b.classIcon:SetTexCoord(unpack(coords)); b.classIcon:Show() else b.classIcon:Hide() end
    local req=responses[name]; b.cols[2]:SetText(req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)
    if req=="++" then b.cols[2]:SetTextColor(.48,.86,.61) elseif req=="+" then b.cols[2]:SetTextColor(.9,.7,.36) else b.cols[2]:SetTextColor(.65,.68,.73) end
-   b.cols[3]:SetText(gear[name] or "Unavailable"); b.cols[4]:SetText(votes[name] and "Voted" or "-")
+   b.cols[3]:SetText(gear[name] or "Unavailable"); local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
   end
  end
  comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..item:GetText()) or "Select a candidate to compare equipment")
@@ -109,20 +122,23 @@ button(body,"Announce",630,-6,110,function()
  if not leader() then print("GREED: Raid leader or assistant required."); return end
  local link=item:GetText()
  if not link:find("|Hitem:",1,true) then print("GREED: Paste an item link first."); return end
- responses={}; gear={}; votes={}; selected=nil; offset=0; sessionLink=link; active=true; test=false; refresh()
+ responses={}; gear={}; votes={}; ballots={}; selected=nil; offset=0; sessionLink=link; incoming=link; host=mine(); sessionID=tostring(time()).."-"..tostring(math.random(1000,9999)); liveCouncil={}; for n in pairs(GREEDLootDB.council) do liveCouncil[short(n)]=true end; active=true; test=false; refresh()
+ send("START\t"..sessionID.."\t"..link)
+ for n in pairs(liveCouncil) do send("COUNCIL\t"..sessionID.."\t"..n) end
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
 end)
-button(body,"End session",750,-6,110,function() active=false; test=false; refresh() end)
+button(body,"End session",750,-6,110,function() if not test and active and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
 button(body,"Previous",8,-465,85,function() offset=offset-10; refresh() end)
 button(body,"Next",98,-465,85,function() offset=offset+10; refresh() end)
-button(body,"Vote locally",188,-465,110,function() if selected and responses[selected]~="-" then votes={ [selected]=true }; refresh() end end)
+button(body,"Vote",188,-465,110,function() if active and selected and responses[selected]~="-" then if test then votes={[selected]=true} elseif council(mine()) and sessionID then ballots[mine()]=short(selected); send("VOTE\t"..sessionID.."\t"..short(selected)) end; refresh() end end)
 button(body,"Record award",303,-465,120,function()
  if not active or not selected or responses[selected]=="-" then return end
- if not test and not leader() then return end
+ if not test and (not leader() or short(host)~=mine()) then return end
  if not test then
   GREEDLootDB.history=GREEDLootDB.history or {}
   table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time()})
   SendChatMessage("[GREED] Award recorded: "..sessionLink.." -> "..selected,"RAID")
+  send("END\t"..sessionID)
  end
  active=false; refresh()
 end)
@@ -136,28 +152,45 @@ local function authorized(sender)
  end
  return false
 end
-local incoming
 local events=CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("CHAT_MSG_RAID")
 events:RegisterEvent("CHAT_MSG_RAID_LEADER")
-events:SetScript("OnEvent",function(_,event,msg,sender)
+events:RegisterEvent("CHAT_MSG_ADDON")
+events:RegisterEvent("GROUP_ROSTER_UPDATE")
+events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  if event=="ADDON_LOADED" then
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
   GREEDLootDB.council=GREEDLootDB.council or {}
   f:SetScale(GREEDLootDB.scale or 1)
+  if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
+ elseif event=="GROUP_ROSTER_UPDATE" then
+  if not IsInRaid() and not test then active=false; incoming=nil; sessionID=nil; refresh() end
+ elseif event=="CHAT_MSG_ADDON" then
+  if msg~=prefix or channel~="RAID" or type(sender)~="string" or type(author)~="string" then return end
+  local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
+  if op=="START" and authorized(author) and short(author)~=mine() and data:find("|Hitem:",1,true) then
+   sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; refresh()
+  elseif id==sessionID and active and not test then
+   if op=="COUNCIL" and short(author)==short(host) then liveCouncil[short(data)]=true; if short(data)==mine() and not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
+   elseif op=="VOTE" and council(author) then for n,req in pairs(responses) do if short(n)==data and req~="-" then ballots[short(author)]=data; break end end; refresh()
+   elseif op=="GEAR" then gear[author]=data; refresh()
+   elseif op=="END" and short(author)==short(host) then active=false; incoming=nil; refresh() end
+  end
+  return
  elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) then
   local link=msg:match("(|c%x+|Hitem:.-|h.-|h|r)")
   if link and msg:find("++ BiS",1,true) then
-   incoming=link
+   if sessionID and active and sessionLink==link and short(host)==short(sender) then return end
+   incoming=link; host=sender; sessionID=nil; ballots={}; liveCouncil={}
    if GREEDLootDB.council[UnitName("player")] or GREEDLootDB.council[Ambiguate(UnitName("player"),"none")] then
     sessionLink=link; item:SetText(link); responses={}; gear={}; votes={}; selected=nil; offset=0; active=true; test=false; refresh()
     if not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
    end
   end
- elseif active and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
-  responses[sender]=msg; if Ambiguate(sender,"none")==UnitName("player") then gear[sender]=equipped(sessionLink) end; refresh()
+ elseif (active or incoming) and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
+  responses[sender]=msg; if short(sender)==mine() and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and msg:sub(1,13)=="[GREED GEAR] " then
   gear[sender]=msg:sub(14); refresh()
  end
@@ -170,14 +203,14 @@ SlashCmdList.GREEDLOOT=function(msg)
  elseif cmd=="respond" then
   if incoming and IsInRaid() and (arg=="+" or arg=="++" or arg=="-" or arg=="OS") then
    SendChatMessage(arg,"RAID")
-   if arg~="-" then SendChatMessage("[GREED GEAR] "..equipped(incoming),"RAID") end
+   if arg~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(incoming),"RAID") end
   end
  elseif cmd=="history" then
   for _,entry in ipairs(GREEDLootDB.history or {}) do print(entry.item,entry.recipient,entry.response) end
  elseif cmd=="gear" then
   if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),"RAID") end
  elseif cmd=="test" then
-  active=true; test=true; sessionLink=nil; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
+  active=true; test=true; incoming=nil; sessionID=nil; ballots={}; sessionLink=nil; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
   item:SetText("Example raid item")
   responses={["Example Priest"]="++",["Example Warrior"]="+",["Example Mage"]="-"}
   refresh(); f:Show()
@@ -215,7 +248,8 @@ f.extraButtons={
  button(extra,"Scale +",122,-60,100,function() f:SetScale(math.min(1.5,f:GetScale()+.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
 }
-for i,name in ipairs({"Loot Council","Council Members","History","Settings"}) do button(tabs,name,(i-1)*170,0,160,function() page(name) end) end
+for i,name in ipairs({"Loot Council","Council Members","History","Settings"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
+button(body,"Test session",440,-465,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
 label(body,"Developed by Mr Nippy",16,-500,"GameFontDisableSmall")
 f:Hide()
