@@ -129,12 +129,15 @@ local function send(payload)
 end
 local function short(n) return n and Ambiguate(n,"none") end
 local function mine() return UnitName("player") end
+local function isMe(name) local u=raidUnit(name); return (u and UnitIsUnit(u,"player")) or short(name)==short(mine()) end
 local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
 local function equipped(link,unit)
  if not link then return "Unavailable" end
- local _,_,_,_,_,_,_,_,loc=GetItemInfo(link)
- if not loc and C_Item and C_Item.GetItemInfoInstant then local _,_,_,l=C_Item.GetItemInfoInstant(link); loc=l end
+ local id=tonumber(link:match("item:(%d+)"))
+ local query=id or link
+ local _,_,_,_,_,_,_,_,loc=GetItemInfo(query)
+ if not slotMap[loc] then local instant=(C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant; if instant then local _,_,_,l=instant(query); loc=l end end
  local out={}
  for _,slot in ipairs(slotMap[loc] or {}) do out[#out+1]=GetInventoryItemLink(unit or "player",slot) or (unit and "Not returned" or "Empty") end
  return #out>0 and table.concat(out," / ") or "Unavailable"
@@ -147,6 +150,7 @@ local refresh
 local queue,pending={},nil
 local function enqueue(name)
  if not active or test or responses[name]=="-" then return end
+ if isMe(name) then gear[name]=equipped(sessionLink or incoming,"player"); return end
  if pending and pending.name==name then return end
  for _,q in ipairs(queue) do if q.name==name then return end end
  queue[#queue+1]={name=name,link=sessionLink,session=sessionID,store=gear}; gear[name]="Queued"
@@ -206,16 +210,41 @@ local function clearLoot()
  responses={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
  item:SetText(""); refresh()
 end
-button(body,"Record award",303,-425,120,function()
+local function recordAward(custom)
  if not active or not selected or responses[selected]=="-" then return end
  if not test and (not leader() or short(host)~=mine()) then return end
  if not test then
   GREEDLootDB.history=GREEDLootDB.history or {}
-  table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time()})
-  SendChatMessage("[GREED] Award recorded: "..sessionLink.." -> "..selected,"RAID")
+  table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time(),message=custom})
+  local announcement="[GREED] Award recorded: "..sessionLink.." -> "..selected
+  if custom and custom~="" then announcement=announcement.." - "..custom end
+  if #announcement>255 then print("GREED: Winner message too long."); table.remove(GREEDLootDB.history); return end
+  SendChatMessage(announcement,"RAID")
   send("END\t"..sessionID)
  end
  clearLoot()
+end
+button(body,"Record award",303,-425,120,function() recordAward() end)
+local awardDialog=CreateFrame("Frame",nil,f,"BackdropTemplate")
+awardDialog:SetSize(490,165); awardDialog:SetPoint("CENTER"); awardDialog:SetFrameStrata("DIALOG"); awardDialog:EnableMouse(true)
+awardDialog:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); awardDialog:SetBackdropColor(.08,.09,.11,1); awardDialog:SetBackdropBorderColor(.79,.64,.39,1)
+local awardTitle=label(awardDialog,"Winner message",14,-12); awardTitle:SetWidth(460); awardTitle:SetJustifyH("LEFT")
+local awardInput=CreateFrame("EditBox",nil,awardDialog,"InputBoxTemplate"); awardInput:SetSize(450,30); awardInput:SetPoint("TOPLEFT",18,-65); awardInput:SetAutoFocus(false); awardInput:SetMaxLetters(100)
+local awardSession,awardWinner,awardStore
+local function confirmAward()
+ if not active or selected~=awardWinner or sessionID~=awardSession or responses~=awardStore then awardDialog:Hide(); print("GREED: Loot selection changed."); return end
+ local message=awardInput:GetText():gsub("[%c|]"," "):match("^%s*(.-)%s*$")
+ if not test and #( "[GREED] Award recorded: "..sessionLink.." -> "..selected.." - "..message)>255 then print("GREED: Shorten the winner message."); return end
+ awardDialog:Hide(); recordAward(message)
+end
+button(awardDialog,"Confirm award",14,-115,150,confirmAward)
+button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
+awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
+awardDialog:Hide()
+button(body,"Award + message",670,-425,185,function()
+ if not active or not selected or responses[selected]=="-" then print("GREED: Select a candidate first."); return end
+ if not test and (not leader() or short(host)~=mine()) then return end
+ awardSession=sessionID; awardWinner=selected; awardStore=responses; awardTitle:SetText("Winner: "..selected.."\nAdd a custom raid announcement:"); awardInput:SetText("Congratulations!"); awardDialog:Show(); awardInput:SetFocus(); awardInput:HighlightText()
 end)
 button(body,"Clear",570,-425,90,function()
  if active and not test and short(host)==mine() and sessionID then send("END\t"..sessionID) end
@@ -269,7 +298,8 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   end
   return
  elseif event=="GET_ITEM_INFO_RECEIVED" then
-  local texture=lootIcon(item:GetText()); if texture then icon:SetTexture(texture) end; return
+  local texture=lootIcon(item:GetText()); if texture then icon:SetTexture(texture) end
+  if active and not test then for n,req in pairs(responses) do if req~="-" and isMe(n) then local g=equipped(sessionLink or incoming); if g~="Unavailable" and g~=gear[n] then gear[n]=g; if sessionID then send("GEAR\t"..sessionID.."\t"..g) end end end end; refresh() end; return
  elseif event=="ADDON_LOADED" then
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
@@ -302,7 +332,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    end
   end
  elseif (active or incoming) and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
-  responses[sender]=msg; if msg~="-" and short(sender)~=mine() and active then enqueue(sender) end; if short(sender)==mine() and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
+  responses[sender]=msg; if msg~="-" and not isMe(sender) and active then enqueue(sender) end; if isMe(sender) and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and msg:sub(1,13)=="[GREED GEAR] " then
   gear[sender]=msg:sub(14); refresh()
  end
@@ -348,7 +378,7 @@ local function page(name)
   f.extraButtons[1]:Show()
  elseif name=="History" then
   local lines={"Recorded awards (latest 15)"}
-  local h=GREEDLootDB.history or {}; for i=#h,math.max(1,#h-14),-1 do local e=h[i]; lines[#lines+1]=(e.time and date("%d/%m/%Y %H:%M",e.time) or "Date unavailable").."  |  "..(e.item or "?").."  ->  "..e.recipient.."  "..e.response end
+  local h=GREEDLootDB.history or {}; for i=#h,math.max(1,#h-14),-1 do local e=h[i]; lines[#lines+1]=(e.time and date("%d/%m/%Y %H:%M",e.time) or "Date unavailable").."  |  "..(e.item or "?").."  ->  "..e.recipient.."  "..e.response..(e.message and e.message~="" and (" - "..e.message) or "") end
   info:SetText(table.concat(lines,"\n"))
  elseif name=="Settings" then
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
