@@ -70,6 +70,8 @@ local function lootIcon(link)
  if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(id) end
  if GetItemIcon then return GetItemIcon(id) end
 end
+local lootQueue={}
+local captureLink
 local function insertLootLink(link)
  if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
  item:SetText(link)
@@ -79,7 +81,7 @@ local function insertLootLink(link)
 end
 item:SetScript("OnReceiveDrag",function()
  local kind,id,link=GetCursorInfo()
- if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() end
+ if kind=="item" and (captureLink or insertLootLink)(link or select(2,safeItemInfo(id))) then ClearCursor() end
 end)
 itemHover:RegisterForClicks("LeftButtonUp")
 itemHover:SetScript("OnReceiveDrag",function()
@@ -93,7 +95,7 @@ end)
 if ChatEdit_InsertLink then
  local original=ChatEdit_InsertLink
  ChatEdit_InsertLink=function(link,...)
-  if f:IsShown() and body:IsShown() and item:HasFocus() and insertLootLink(link) then return true end
+  if f:IsShown() and body:IsShown() and not (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()) and captureLink and captureLink(link) then return true end
   return original(link,...)
  end
 end
@@ -139,17 +141,20 @@ local function mine() return UnitName("player") end
 local function isMe(name) local u=raidUnit(name); return (u and UnitIsUnit(u,"player")) or short(name)==short(mine()) end
 local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
-local function equipped(link,unit)
- if not link then return "Unavailable" end
+local function slotsFor(link)
+ if not link then return end
  local id=tonumber(link:match("item:(%d+)"))
  local query=id or link
  local loc
  local instant=(C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
  if type(instant)=="function" then local ok,_,_,_,l=pcall(instant,query); if ok then loc=l end end
  if not slotMap[loc] then local _,_,_,_,_,_,_,_,l=safeItemInfo(query); loc=l end
- if not slotMap[loc] then return "Item slot unavailable" end
+ return slotMap[loc]
+end
+local function equipped(link,unit)
+ local slots=slotsFor(link); if not slots then return "Item slot unavailable" end
  local out={}
- for _,slot in ipairs(slotMap[loc] or {}) do out[#out+1]=GetInventoryItemLink(unit or "player",slot) or (unit and "Not returned" or "Empty") end
+ for _,slot in ipairs(slots) do out[#out+1]=GetInventoryItemLink(unit or "player",slot) or (unit and "Not returned" or "Empty") end
  return #out>0 and table.concat(out," / ") or "Unavailable"
 end
 local function leader() return IsInRaid() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) end
@@ -157,6 +162,32 @@ local responses={}
 local active=false
 local test=false
 local refresh
+local function links(value)
+ local out={}; for link in (value or ""):gmatch("(|c%x+|Hitem:.-|h.-|h|r)") do out[#out+1]=link end; return out
+end
+local function duplicate(name)
+ local id=sessionLink and sessionLink:match("item:(%d+)"); if not id then return false end
+ for _,link in ipairs(links(gear[name])) do if link:match("item:(%d+)")==id then return true end end
+ return false
+end
+local queueLabel=label(body,"Queue: 0",12,-397)
+local compareTips={}
+local function hideTips() for _,tip in ipairs(compareTips) do tip:Hide() end end
+local function showTips(owner)
+ hideTips(); if not selected or not sessionLink then return end
+ local all={sessionLink}; for _,link in ipairs(links(gear[selected])) do all[#all+1]=link end
+ for i,link in ipairs(all) do
+  local tip=compareTips[i]; if not tip then tip=CreateFrame("GameTooltip","GREEDCompareTip"..i,UIParent,"GameTooltipTemplate"); compareTips[i]=tip end
+  tip:SetOwner(owner,"ANCHOR_NONE"); tip:ClearAllPoints(); if i==1 then tip:SetPoint("BOTTOMLEFT",owner,"TOPLEFT",0,4) else tip:SetPoint("TOPLEFT",compareTips[i-1],"TOPRIGHT",4,0) end; tip:SetHyperlink(link); tip:Show()
+ end
+end
+local compareButton=button(body,"Compare items",570,-358,140,function(self) showTips(self) end)
+compareButton:SetScript("OnLeave",hideTips); f:HookScript("OnHide",hideTips)
+captureLink=function(link)
+ if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
+ if active and not test then if #lootQueue>=40 then print("GREED: Loot queue full."); return true end; lootQueue[#lootQueue+1]=link; if refresh then refresh() end; return true end
+ return insertLootLink(link)
+end
 local queue,pending={},nil
 local function enqueue(name)
  if not active or test or responses[name]=="-" then return end
@@ -195,14 +226,16 @@ refresh=function()
    if coords then b.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"); b.classIcon:SetTexCoord(unpack(coords)); b.classIcon:Show() else b.classIcon:Hide() end
    local req=responses[name]; b.cols[2]:SetText(req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)
    if req=="++" then b.cols[2]:SetTextColor(.48,.86,.61) elseif req=="+" then b.cols[2]:SetTextColor(.9,.7,.36) else b.cols[2]:SetTextColor(.65,.68,.73) end
-   b.cols[3]:SetText(gear[name] or "Unavailable"); local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
+   b.cols[3]:SetText((gear[name] or "Unavailable")..(duplicate(name) and " |cffffaa44[Already equipped]|r" or "")); local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
   end
  end
- comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..item:GetText()) or "Select a candidate to compare equipment")
+ queueLabel:SetText("Queued loot: "..#lootQueue..(lootQueue[1] and ("  Next: "..lootQueue[1]) or ""))
+ comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..(sessionLink or item:GetText())..(duplicate(selected) and "\nAlready equipped" or "")) or "Select a candidate to compare equipment")
  local texture=lootIcon(item:GetText()); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
  status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses")
 end
-button(body,"Announce",630,-6,110,function()
+local function announce()
+ if active and not test then print("GREED: Finish the current item first."); return end
  if not leader() then print("GREED: Raid leader or assistant required."); return end
  local link=item:GetText()
  if not link:find("|Hitem:",1,true) then print("GREED: Paste an item link first."); return end
@@ -210,7 +243,9 @@ button(body,"Announce",630,-6,110,function()
  send("START\t"..sessionID.."\t"..link)
  for n in pairs(liveCouncil) do send("COUNCIL\t"..sessionID.."\t"..n) end
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
-end)
+end
+button(body,"Announce",630,-6,110,announce)
+button(body,"Next loot",720,-358,140,function() if active then print("GREED: Finish current item first."); return end; if #lootQueue>0 then insertLootLink(table.remove(lootQueue,1)); refresh() end end)
 button(body,"End session",750,-6,110,function() if not test and active and sessionID and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
 button(body,"Previous",8,-425,85,function() offset=offset-8; refresh() end)
 button(body,"Next",98,-425,85,function() offset=offset+8; refresh() end)
@@ -218,7 +253,7 @@ button(body,"Vote",188,-425,110,function() if active and selected and responses[
 local function clearLoot()
  active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
  responses={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
- item:SetText(""); refresh()
+ item:SetText(""); hideTips(); refresh()
 end
 local function recordAward(custom)
  if not active or not selected or responses[selected]=="-" then return end
@@ -344,8 +379,11 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   end
  elseif (active or incoming) and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
   responses[sender]=msg; if msg~="-" and not isMe(sender) and active then enqueue(sender) end; if isMe(sender) and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
- elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and msg:sub(1,13)=="[GREED GEAR] " then
-  gear[sender]=msg:sub(14); refresh()
+ elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and responses[sender]~="-" then
+  local supplied=links(msg); if #supplied>0 then
+   local expected=slotsFor(sessionLink); local valid={}; for _,link in ipairs(supplied) do local actual=slotsFor(link); if expected and actual then for _,a in ipairs(actual) do for _,b in ipairs(expected) do if a==b then valid[#valid+1]=link; break end end end end end
+   if #valid>0 then gear[sender]=table.concat(valid," / "); refresh() end
+  end
  end
 end)
 SLASH_GREEDLOOT1="/greed"
@@ -393,6 +431,8 @@ local function page(name)
   info:SetText(table.concat(lines,"\n"))
  elseif name=="Settings" then
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
+  local loaded=(C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  if loaded and loaded("ForeverLevelingBiS") then info:SetText(info:GetText().."\nForeverLevelingBiS detected. Automatic spec scoring not connected.") end
   for i=2,4 do f.extraButtons[i]:Show() end
  end
 end
