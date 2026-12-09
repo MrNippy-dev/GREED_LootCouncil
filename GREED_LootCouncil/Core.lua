@@ -57,6 +57,13 @@ local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint
 local itemHover=CreateFrame("Button",nil,body); itemHover:SetAllPoints(icon)
 itemHover:SetScript("OnEnter",function(self) local link=item:GetText(); if link:find("|Hitem:",1,true) then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
 itemHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
+local function safeItemInfo(query)
+ local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+ if type(fn)=="function" then
+  local ok,a,b,c,d,e,g,h,i,j=pcall(fn,query)
+  if ok then return a,b,c,d,e,g,h,i,j end
+ end
+end
 local function lootIcon(link)
  local id=type(link)=="string" and tonumber(link:match("item:(%d+)"))
  if not id then return end
@@ -72,16 +79,16 @@ local function insertLootLink(link)
 end
 item:SetScript("OnReceiveDrag",function()
  local kind,id,link=GetCursorInfo()
- if kind=="item" and insertLootLink(link or select(2,GetItemInfo(id))) then ClearCursor() end
+ if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() end
 end)
 itemHover:RegisterForClicks("LeftButtonUp")
 itemHover:SetScript("OnReceiveDrag",function()
  local kind,id,link=GetCursorInfo()
- if kind=="item" and insertLootLink(link or select(2,GetItemInfo(id))) then ClearCursor() end
+ if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() end
 end)
 itemHover:SetScript("OnClick",function()
  local kind,id,link=GetCursorInfo()
- if kind=="item" and insertLootLink(link or select(2,GetItemInfo(id))) then ClearCursor() else item:SetFocus() end
+ if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() else item:SetFocus() end
 end)
 if ChatEdit_InsertLink then
  local original=ChatEdit_InsertLink
@@ -136,8 +143,11 @@ local function equipped(link,unit)
  if not link then return "Unavailable" end
  local id=tonumber(link:match("item:(%d+)"))
  local query=id or link
- local _,_,_,_,_,_,_,_,loc=GetItemInfo(query)
- if not slotMap[loc] then local instant=(C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant; if instant then local _,_,_,l=instant(query); loc=l end end
+ local loc
+ local instant=(C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+ if type(instant)=="function" then local ok,_,_,_,l=pcall(instant,query); if ok then loc=l end end
+ if not slotMap[loc] then local _,_,_,_,_,_,_,_,l=safeItemInfo(query); loc=l end
+ if not slotMap[loc] then return "Item slot unavailable" end
  local out={}
  for _,slot in ipairs(slotMap[loc] or {}) do out[#out+1]=GetInventoryItemLink(unit or "player",slot) or (unit and "Not returned" or "Empty") end
  return #out>0 and table.concat(out," / ") or "Unavailable"
@@ -278,9 +288,10 @@ events:SetScript("OnUpdate",function()
  local u=raidUnit(q.name)
  if not u or not UnitExists(u) then gear[q.name]="Player not found"; refresh(); return end
  if not CanInspect or not NotifyInspect then gear[q.name]="Inspect unavailable"; refresh(); return end
- if not CanInspect(u) or (CheckInteractDistance and not CheckInteractDistance(u,1)) then gear[q.name]="Out of range / unavailable"; refresh(); return end
+ local canOK,can=pcall(CanInspect,u)
+ if not canOK or not can then gear[q.name]="Client denied inspect"; refresh(); return end
  q.guid=UnitGUID(u); q.deadline=GetTime()+5; pending=q; gear[q.name]="Inspecting..."; refresh()
- local ok=pcall(NotifyInspect,u); if not ok then finishInspect("Inspect blocked") end
+ local ok=pcall(NotifyInspect,u); if not ok then finishInspect("Inspect request failed") end
 end)
 events:RegisterEvent("INSPECT_READY")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -293,13 +304,13 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  if event=="INSPECT_READY" then
   if pending and msg==pending.guid then
    local u=raidUnit(pending.name); local value="Unavailable"
-   if u and UnitGUID(u)==pending.guid then local ok,result=pcall(equipped,pending.link,u); if ok then value=result end end
+   if u and UnitGUID(u)==pending.guid then local ok,result=pcall(equipped,pending.link,u); if ok then value=result else value="Equipment API error" end end
    finishInspect(value)
   end
   return
  elseif event=="GET_ITEM_INFO_RECEIVED" then
   local texture=lootIcon(item:GetText()); if texture then icon:SetTexture(texture) end
-  if active and not test then for n,req in pairs(responses) do if req~="-" and isMe(n) then local g=equipped(sessionLink or incoming); if g~="Unavailable" and g~=gear[n] then gear[n]=g; if sessionID then send("GEAR\t"..sessionID.."\t"..g) end end end end; refresh() end; return
+  if active and not test then for n,req in pairs(responses) do if req~="-" and isMe(n) then local g=equipped(sessionLink or incoming); if g~="Unavailable" and g~="Item slot unavailable" and g~=gear[n] then gear[n]=g; if sessionID then send("GEAR\t"..sessionID.."\t"..g) end end end end; refresh() end; return
  elseif event=="ADDON_LOADED" then
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
