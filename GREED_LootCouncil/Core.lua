@@ -30,16 +30,23 @@ local function button(parent,text,x,y,w,fn)
  b:SetScript("OnLeave",function(self) self:SetBackdropBorderColor(.28,.29,.33,1) end)
  return b
 end
-button(f,"X",858,-10,28,function() f:Hide() end)
+local close=button(f,"X",858,-10,28,function() f:Hide() end)
+close:ClearAllPoints(); close:SetPoint("TOPRIGHT",-14,-10)
 local mini=false
-button(f,"_",824,-10,28,function()
+local expandedHeight=610
+local grip
+local minimize=button(f,"_",824,-10,28,function()
  mini=not mini
- f:SetHeight(mini and 65 or 610)
+ if mini then expandedHeight=f:GetHeight() end
+ if f.SetResizeBounds then f:SetResizeBounds(900,mini and 65 or 610,1600,1100) elseif f.SetMinResize then f:SetMinResize(900,mini and 65 or 610) end
+ f:SetHeight(mini and 65 or expandedHeight)
+ if grip then grip:SetShown(not mini) end
  body:SetShown(not mini)
  if f.tabs then f.tabs:SetShown(not mini) end
  if f.extra then f.extra:SetShown(not mini and f.page~="Loot Council") end
  if not mini and f.page and f.page~="Loot Council" then body:Hide() end
 end)
+minimize:ClearAllPoints(); minimize:SetPoint("RIGHT",close,"LEFT",-6,0)
 local item=CreateFrame("EditBox",nil,body,"InputBoxTemplate")
 item:SetSize(540,28); item:SetPoint("TOPLEFT",8,-8); item:SetAutoFocus(false)
 local status=label(body,"No active loot session",8,-48)
@@ -90,7 +97,8 @@ item:SetScript("OnTextChanged",function(self)
  if link:find("|Hitem:",1,true) then icon:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark") end
 end)
 local headers={{"Character",12},{"Request",265},{"Equipped gear",390},{"Vote",770}}
-for _,h in ipairs(headers) do label(body,h[1],h[2],-78):SetTextColor(.79,.64,.39) end
+local headerLabels={}
+for i,h in ipairs(headers) do headerLabels[i]=label(body,h[1],h[2],-78); headerLabels[i]:SetTextColor(.79,.64,.39) end
 local function raidUnit(name)
  if not name then return end
  for i=1,GetNumGroupMembers() do
@@ -157,6 +165,9 @@ refresh=function()
    b:HookScript("OnEnter",function(self) local g=gear[self.candidate]; local link=g and g:match("(|c%x+|Hitem:.-|h.-|h|r)"); if link then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
    b:HookScript("OnLeave",function() GameTooltip:Hide() end)
    rows[i]=b
+   b:SetWidth(f:GetWidth()-40)
+   b.cols[3]:SetWidth(f:GetWidth()-530)
+   b.cols[4]:ClearAllPoints(); b.cols[4]:SetPoint("TOPRIGHT",-8,-6)
   end
   local name=names[i+offset]
   rows[i].candidate=name
@@ -264,6 +275,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   GREEDLootDB=GREEDLootDB or {council={}}
   GREEDLootDB.council=GREEDLootDB.council or {}
   f:SetScale(GREEDLootDB.scale or 1)
+  f:SetSize(math.max(900,math.min(1600,tonumber(GREEDLootDB.width) or 900)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
  elseif event=="GROUP_ROSTER_UPDATE" then
   if not IsInRaid() and not test then active=false; incoming=nil; sessionID=nil; refresh() end
@@ -352,5 +364,27 @@ f.extraButtons={
 for i,name in ipairs({"Loot Council","Council Members","History","Settings"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
 button(body,"Test session",440,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
-label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
+local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
+footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,16)
+f:SetResizable(true)
+if f.SetResizeBounds then f:SetResizeBounds(900,610,1600,1100) elseif f.SetMinResize then f:SetMinResize(900,610); if f.SetMaxResize then f:SetMaxResize(1600,1100) end end
+grip=CreateFrame("Button",nil,f)
+grip:SetSize(24,24); grip:SetPoint("BOTTOMRIGHT",-3,3); grip:SetFrameLevel(f:GetFrameLevel()+10)
+for i=1,3 do
+ local t=grip:CreateTexture(nil,"OVERLAY"); t:SetColorTexture(.79,.64,.39,.85); t:SetSize(5+i*4,2); t:SetPoint("BOTTOMRIGHT",-3,3+(3-i)*5)
+end
+grip:SetScript("OnMouseDown",function(_,key) if key=="LeftButton" and not mini then f:StartSizing("BOTTOMRIGHT") end end)
+local function stopResize()
+ f:StopMovingOrSizing()
+ if GREEDLootDB and not mini then GREEDLootDB.width=f:GetWidth(); GREEDLootDB.height=f:GetHeight() end
+end
+grip:SetScript("OnMouseUp",stopResize)
+grip:SetScript("OnHide",stopResize)
+f:SetScript("OnSizeChanged",function(_,w,h)
+ if mini then return end
+ comparison:SetWidth(w-50); info:SetWidth(w-60)
+ headerLabels[4]:ClearAllPoints(); headerLabels[4]:SetPoint("TOPRIGHT",-90,-78)
+ for _,b in ipairs(rows) do b:SetWidth(w-40); b.cols[3]:SetWidth(w-530) end
+end)
+headerLabels[4]:ClearAllPoints(); headerLabels[4]:SetPoint("TOPRIGHT",-90,-78)
 f:Hide()
