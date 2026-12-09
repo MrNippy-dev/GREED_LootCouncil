@@ -554,10 +554,65 @@ local tabs=CreateFrame("Frame",nil,f); tabs:SetPoint("TOPLEFT",12,-70); tabs:Set
 local extra=CreateFrame("Frame",nil,f); extra:SetPoint("TOPLEFT",12,-108); extra:SetPoint("BOTTOMRIGHT",-12,12); f.extra=extra; extra:Hide()
 local info=label(extra,"",12,-12); info:SetWidth(840); info:SetJustifyH("LEFT")
 local entry=CreateFrame("EditBox",nil,extra,"InputBoxTemplate"); entry:SetSize(300,30); entry:SetPoint("TOPLEFT",12,-52); entry:SetAutoFocus(false)
+-- Daily history uses local client calendar dates; older awards remain saved.
+local historyScroll=CreateFrame("ScrollFrame",nil,extra,"UIPanelScrollFrameTemplate")
+historyScroll:SetPoint("TOPLEFT",12,-44); historyScroll:SetPoint("BOTTOMRIGHT",-32,16)
+local historyContent=CreateFrame("Frame",nil,historyScroll)
+historyContent:SetSize(1,1); historyScroll:SetScrollChild(historyContent)
+local historyRows={}
+local historyDay,historyCount
+local function renderHistory(reset)
+ local today=date("%Y-%m-%d")
+ local h=GREEDLootDB.history or {}
+ local previous=reset and 0 or historyScroll:GetVerticalScroll()
+ local width=math.max(100,historyScroll:GetWidth())
+ historyContent:SetWidth(width)
+ local y,n=0,0
+ for i=#h,1,-1 do
+  local e=h[i]
+  if e.time and date("%Y-%m-%d",e.time)==today then
+   n=n+1
+   local row=historyRows[n]
+   if not row then
+    row=CreateFrame("Frame",nil,historyContent,"BackdropTemplate")
+    row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
+    row.text=label(row,"",10,-8); row.text:SetJustifyH("LEFT"); row.text:SetJustifyV("TOP"); row.text:SetWordWrap(true)
+    historyRows[n]=row
+   end
+   row:SetBackdropColor(.13,.14,.17,n%2==0 and .65 or 1)
+   row:ClearAllPoints(); row:SetPoint("TOPLEFT",historyContent,"TOPLEFT",0,-y)
+   row:SetWidth(width); row.text:SetWidth(width-20)
+   local request=({["++"]="BiS",["+"]="Upgrade",["OS"]="Off spec",["-"]="Pass"})[e.response] or e.response or ""
+   row.text:SetText(date("%H:%M:%S",e.time).."  |  "..(e.item or "?").."  ->  "..(e.recipient or "?").."  ("..request..")"..(e.message and e.message~="" and ("\n"..e.message) or ""))
+   local height=math.max(34,row.text:GetStringHeight()+16)
+   row:SetHeight(height); row:Show(); y=y+height+3
+  end
+ end
+ for i=n+1,#historyRows do historyRows[i]:Hide() end
+ historyContent:SetHeight(math.max(1,y))
+ info:SetText("Today's loot history  |  "..date("%d/%m/%Y").."  |  "..n.." awards"..(n==0 and "  -  No awards recorded today." or ""))
+ historyScroll:UpdateScrollChildRect()
+ historyScroll:SetVerticalScroll(math.min(previous,historyScroll:GetVerticalScrollRange()))
+ historyDay=today; historyCount=#h
+end
+historyScroll:Hide()
+historyScroll:EnableMouseWheel(true)
+historyScroll:SetScript("OnMouseWheel",function(self,delta)
+ self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*45)))
+end)
+historyScroll:SetScript("OnSizeChanged",function(self) if self:IsShown() and GREEDLootDB then renderHistory(false) end end)
+local historyElapsed=0
+historyScroll:SetScript("OnUpdate",function(_,elapsed)
+ historyElapsed=historyElapsed+elapsed
+ if historyElapsed<1 then return end
+ historyElapsed=0
+ if historyDay~=date("%Y-%m-%d") or historyCount~=#(GREEDLootDB.history or {}) then renderHistory(historyDay~=date("%Y-%m-%d")) end
+end)
 local function page(name)
  if not isMaster() then return end
  for n,b in pairs(f.tabButtons or {}) do b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .28,n==name and .65 or .29,n==name and .36 or .33,1) end
  f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
+ historyScroll:Hide()
  entry:SetShown(name=="Council Members")
  for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
  if name=="Council Members" then
@@ -565,9 +620,7 @@ local function page(name)
   info:SetText("Local council members: "..table.concat(names,", ").."\nEnter a character name to toggle membership.")
   f.extraButtons[1]:Show()
  elseif name=="History" then
-  local lines={"Recorded awards (latest 15)"}
-  local h=GREEDLootDB.history or {}; for i=#h,math.max(1,#h-14),-1 do local e=h[i]; lines[#lines+1]=(e.time and date("%d/%m/%Y %H:%M",e.time) or "Date unavailable").."  |  "..(e.item or "?").."  ->  "..e.recipient.."  "..e.response..(e.message and e.message~="" and (" - "..e.message) or "") end
-  info:SetText(table.concat(lines,"\n"))
+  historyScroll:Show(); renderHistory(true)
  elseif name=="Settings" then
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
   local loaded=(C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
