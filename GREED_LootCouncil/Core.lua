@@ -1,6 +1,7 @@
 local addon = ...
 local f = CreateFrame("Frame", "GREEDLootCouncilFrame", UIParent, "BackdropTemplate")
-f:SetSize(680, 460)
+f:SetSize(900, 650)
+f:SetClampedToScreen(true)
 f:SetPoint("CENTER")
 f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
 f:SetBackdropColor(.067,.071,.08,.98)
@@ -12,27 +13,50 @@ f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 local function label(parent, text, x,y, template)
  local s=parent:CreateFontString(nil,"OVERLAY",template or "GameFontNormal")
- s:SetPoint("TOPLEFT",x,y); s:SetText(text); return s
+ s:SetPoint("TOPLEFT",x,y); s:SetText(text); s:SetTextColor(.86,.88,.92); local font,sz,flags=s:GetFont(); if font then s:SetFont(font,math.max(sz or 12,14),flags) end; return s
 end
-label(f,"GREED / WOW FOREVER",16,-12)
-label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge")
+label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
+local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.74,.43)
 local body=CreateFrame("Frame",nil,f)
-body:SetPoint("TOPLEFT",12,-70); body:SetPoint("BOTTOMRIGHT",-12,12)
+body:SetPoint("TOPLEFT",12,-108); body:SetPoint("BOTTOMRIGHT",-12,12)
 local function button(parent,text,x,y,w,fn)
- local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
- b:SetSize(w,24); b:SetPoint("TOPLEFT",x,y); b:SetText(text); b:SetScript("OnClick",fn); return b
+ local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
+ b:SetSize(w,30); b:SetPoint("TOPLEFT",x,y)
+ b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+ b:SetBackdropColor(.13,.14,.17,1); b:SetBackdropBorderColor(.28,.29,.33,1)
+ local t=b:CreateFontString(nil,"OVERLAY","GameFontHighlight"); t:SetPoint("CENTER"); t:SetTextColor(.88,.89,.92); b:SetFontString(t)
+ b:SetText(text); b:SetScript("OnClick",fn)
+ b:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.82,.65,.36,1) end)
+ b:SetScript("OnLeave",function(self) self:SetBackdropBorderColor(.28,.29,.33,1) end)
+ return b
 end
-button(f,"X",640,-10,28,function() f:Hide() end)
+button(f,"X",858,-10,28,function() f:Hide() end)
 local mini=false
-button(f,"_",606,-10,28,function()
+button(f,"_",824,-10,28,function()
  mini=not mini
- f:SetHeight(mini and 65 or 460)
+ f:SetHeight(mini and 65 or 650)
  body:SetShown(not mini)
+ if f.tabs then f.tabs:SetShown(not mini) end
+ if f.extra then f.extra:SetShown(not mini and f.page~="Loot Council") end
+ if not mini and f.page and f.page~="Loot Council" then body:Hide() end
 end)
 local item=CreateFrame("EditBox",nil,body,"InputBoxTemplate")
-item:SetSize(450,28); item:SetPoint("TOPLEFT",8,-8); item:SetAutoFocus(false)
+item:SetSize(540,28); item:SetPoint("TOPLEFT",8,-8); item:SetAutoFocus(false)
 local status=label(body,"No active loot session",8,-48)
 local rows={}
+local comparison=label(body,"Select a candidate to compare equipment",12,-414)
+comparison:SetWidth(850); comparison:SetJustifyH("LEFT")
+local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint("TOPLEFT",570,-6)
+local itemHover=CreateFrame("Button",nil,body); itemHover:SetAllPoints(icon)
+itemHover:SetScript("OnEnter",function(self) local link=item:GetText(); if link:find("|Hitem:",1,true) then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
+itemHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
+local headers={{"Character",12},{"Request",265},{"Equipped gear",390},{"Vote",770}}
+for _,h in ipairs(headers) do label(body,h[1],h[2],-78):SetTextColor(.79,.64,.39) end
+local function classFor(name)
+ if not name then return end
+ if name=="Example Priest" then return "PRIEST" elseif name=="Example Warrior" then return "WARRIOR" elseif name=="Example Mage" then return "MAGE" end
+ for i=1,GetNumGroupMembers() do local u="raid"..i; local n,realm=UnitFullName(u); if n and (name==n or name==n.."-"..(realm or "")) then local _,c=UnitClass(u); return c end end
+end
 local gear={}
 local votes={}
 local selected
@@ -55,26 +79,44 @@ local function refresh()
  table.sort(names,function(a,b) local rank={["++"]=1,["+"]=2,["OS"]=3,["-"]=4}; local x,y=rank[responses[a]] or 5,rank[responses[b]] or 5; if x==y then return a<b end return x<y end)
  offset=math.max(0,math.min(offset,#names-10))
  for i=1,10 do
-  if not rows[i] then rows[i]=button(body,"",8,-82-(i-1)*24,640,function(self) selected=self.candidate; refresh() end) end
+  if not rows[i] then
+   local b=button(body,"",8,-100-(i-1)*30,860,function(self) selected=self.candidate; refresh() end)
+   b.cols={}
+   for j,x in ipairs({32,257,382,762}) do local t=label(b,"",x,-6); t:SetWidth(({215,115,370,90})[j]); t:SetJustifyH("LEFT"); t:SetWordWrap(false); b.cols[j]=t end
+   b.classIcon=b:CreateTexture(nil,"ARTWORK"); b.classIcon:SetSize(20,20); b.classIcon:SetPoint("LEFT",6,0)
+   rows[i]=b
+  end
   local name=names[i+offset]
   rows[i].candidate=name
   rows[i]:SetShown(name~=nil)
-  rows[i]:SetText(name and ((selected==name and "> " or "")..name.."    "..responses[name].."    "..(votes[name] and "Voted" or "").."    "..(gear[name] or "Equipment unavailable")) or "")
+  local b=rows[i]
+  b:SetBackdropColor(selected==name and .25 or .10,selected==name and .21 or .11,selected==name and .14 or .14,1)
+  if name then
+   local class=classFor(name); local c=class and RAID_CLASS_COLORS[class]
+   b.cols[1]:SetText(name); b.cols[1]:SetTextColor(c and c.r or .9,c and c.g or .9,c and c.b or .9)
+   local coords=class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+   if coords then b.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"); b.classIcon:SetTexCoord(unpack(coords)); b.classIcon:Show() else b.classIcon:Hide() end
+   local req=responses[name]; b.cols[2]:SetText(req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)
+   if req=="++" then b.cols[2]:SetTextColor(.48,.86,.61) elseif req=="+" then b.cols[2]:SetTextColor(.9,.7,.36) else b.cols[2]:SetTextColor(.65,.68,.73) end
+   b.cols[3]:SetText(gear[name] or "Unavailable"); b.cols[4]:SetText(votes[name] and "Voted" or "-")
+  end
  end
+ comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..item:GetText()) or "Select a candidate to compare equipment")
+ local texture=sessionLink and GetItemIcon and GetItemIcon(sessionLink); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
  status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses")
 end
-button(body,"Announce",470,-10,130,function()
+button(body,"Announce",630,-6,110,function()
  if not leader() then print("GREED: Raid leader or assistant required."); return end
  local link=item:GetText()
  if not link:find("|Hitem:",1,true) then print("GREED: Paste an item link first."); return end
  responses={}; gear={}; votes={}; selected=nil; offset=0; sessionLink=link; active=true; test=false; refresh()
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
 end)
-button(body,"End session",470,-48,130,function() active=false; test=false; refresh() end)
-button(body,"Previous",8,-328,85,function() offset=offset-10; refresh() end)
-button(body,"Next",98,-328,85,function() offset=offset+10; refresh() end)
-button(body,"Vote locally",188,-328,110,function() if selected and responses[selected]~="-" then votes={ [selected]=true }; refresh() end end)
-button(body,"Record award",303,-328,120,function()
+button(body,"End session",750,-6,110,function() active=false; test=false; refresh() end)
+button(body,"Previous",8,-465,85,function() offset=offset-10; refresh() end)
+button(body,"Next",98,-465,85,function() offset=offset+10; refresh() end)
+button(body,"Vote locally",188,-465,110,function() if selected and responses[selected]~="-" then votes={ [selected]=true }; refresh() end end)
+button(body,"Record award",303,-465,120,function()
  if not active or not selected or responses[selected]=="-" then return end
  if not test and not leader() then return end
  if not test then
@@ -104,6 +146,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender)
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
   GREEDLootDB.council=GREEDLootDB.council or {}
+  f:SetScale(GREEDLootDB.scale or 1)
  elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) then
   local link=msg:match("(|c%x+|Hitem:.-|h.-|h|r)")
   if link and msg:find("++ BiS",1,true) then
@@ -134,7 +177,7 @@ SlashCmdList.GREEDLOOT=function(msg)
  elseif cmd=="gear" then
   if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),"RAID") end
  elseif cmd=="test" then
-  active=true; test=true; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
+  active=true; test=true; sessionLink=nil; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
   item:SetText("Example raid item")
   responses={["Example Priest"]="++",["Example Warrior"]="+",["Example Mage"]="-"}
   refresh(); f:Show()
@@ -145,5 +188,34 @@ SlashCmdList.GREEDLOOT=function(msg)
   print("Use /greed council CharacterName to toggle membership.")
  else f:SetShown(not f:IsShown()) end
 end
-label(body,"Developed by MrNippy & Beaf",16,-365,"GameFontDisableSmall")
+local tabs=CreateFrame("Frame",nil,f); tabs:SetPoint("TOPLEFT",12,-70); tabs:SetSize(876,34); f.tabs=tabs
+local extra=CreateFrame("Frame",nil,f); extra:SetPoint("TOPLEFT",12,-108); extra:SetPoint("BOTTOMRIGHT",-12,12); f.extra=extra; extra:Hide()
+local info=label(extra,"",12,-12); info:SetWidth(840); info:SetJustifyH("LEFT")
+local entry=CreateFrame("EditBox",nil,extra,"InputBoxTemplate"); entry:SetSize(300,30); entry:SetPoint("TOPLEFT",12,-52); entry:SetAutoFocus(false)
+local function page(name)
+ f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
+ entry:SetShown(name=="Council Members")
+ for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
+ if name=="Council Members" then
+  local names={}; for n in pairs(GREEDLootDB.council or {}) do names[#names+1]=n end; table.sort(names)
+  info:SetText("Local council members: "..table.concat(names,", ").."\nEnter a character name to toggle membership.")
+  f.extraButtons[1]:Show()
+ elseif name=="History" then
+  local lines={"Recorded awards (latest 15)"}
+  local h=GREEDLootDB.history or {}; for i=#h,math.max(1,#h-14),-1 do local e=h[i]; lines[#lines+1]=(e.item or "?").."  ->  "..e.recipient.."  "..e.response end
+  info:SetText(table.concat(lines,"\n"))
+ elseif name=="Settings" then
+  info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
+  for i=2,4 do f.extraButtons[i]:Show() end
+ end
+end
+f.extraButtons={
+ button(extra,"Toggle member",330,-52,140,function() local n=entry:GetText():match("^%s*(.-)%s*$"); if n~="" then GREEDLootDB.council[n]=not GREEDLootDB.council[n] or nil; entry:SetText(""); page("Council Members") end end),
+ button(extra,"Scale -",12,-60,100,function() f:SetScale(math.max(.65,f:GetScale()-.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
+ button(extra,"Scale +",122,-60,100,function() f:SetScale(math.min(1.5,f:GetScale()+.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
+ button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
+}
+for i,name in ipairs({"Loot Council","Council Members","History","Settings"}) do button(tabs,name,(i-1)*170,0,160,function() page(name) end) end
+f.page="Loot Council"
+label(body,"Developed by MrNippy & Beaf",16,-500,"GameFontDisableSmall")
 f:Hide()
