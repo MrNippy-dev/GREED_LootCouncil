@@ -18,10 +18,16 @@ end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
 local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.74,.43)
 local adminNames={["nippy cleric"]=true,["singorn nugtusk"]=true,["nippy"]=true,["singorn"]=true}
+local function nameKey(name)
+ if type(name)=="string" then local base=name:match("^[^-]+"); if base then return base:lower():gsub("^%s+",""):gsub("%s+$","") end end
+end
+local function ownerName(name)
+ local k=nameKey(name); return k=="nippy" or k=="nippy cleric"
+end
 local function isAdminName(name)
  if type(name)~="string" then return false end
- local base=name:match("^[^-]+")
- return base and adminNames[base:lower():gsub("^%s+",""):gsub("%s+$","")] == true or false
+ local k=nameKey(name)
+ return k and (adminNames[k] or (GREEDLootDB and GREEDLootDB.admins and GREEDLootDB.admins[k])) == true or false
 end
 local function isMaster()
  local name=UnitName("player")
@@ -186,6 +192,7 @@ local responses={}
 local active=false
 local test=false
 local refresh
+local updateRollUI
 local function links(value)
  local out={}; for link in (value or ""):gmatch("(|Hitem:[^|]+|h.-|h)") do out[#out+1]=link end; return out
 end
@@ -302,6 +309,7 @@ refresh=function()
  end
  comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..(sessionLink or item:GetText())..(duplicate(selected) and "\nAlready equipped" or "")) or "Select a candidate to compare equipment")
  local texture=lootIcon(item:GetText()); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
+ if updateRollUI then updateRollUI() end
  status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses")
 end
 local function announce()
@@ -448,6 +456,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
   GREEDLootDB.council=GREEDLootDB.council or {}
+  GREEDLootDB.admins=GREEDLootDB.admins or {}
   f:SetScale(GREEDLootDB.scale or 1)
   f:SetSize(math.max(900,math.min(1600,tonumber(GREEDLootDB.width) or 900)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
@@ -458,8 +467,17 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  elseif event=="CHAT_MSG_ADDON" then
   if msg~=prefix or channel~="RAID" or type(sender)~="string" or type(author)~="string" then return end
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
+  if op=="ADMIN" and ownerName(author) then
+   local action,n=data:match("^(%a+)\t(.+)$")
+   local k=nameKey(n)
+   if k and not adminNames[k] then
+    if action=="add" then GREEDLootDB.admins[k]=true elseif action=="remove" then GREEDLootDB.admins[k]=nil end
+    permissions()
+   end
+   return
+  end
   if op=="START" and authorized(author) and short(author)~=mine() and data:find("|Hitem:",1,true) then
-   sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
+   sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
   elseif id==sessionID and active and not test then
    if op=="VIEWGEAR" and authorized(author) and short(author)==short(host) then local n,g=data:match("^([^\t]+)\t(.*)$"); if n and responses[n] then gear[n]=g; refresh() end
    elseif op=="GEAR" then for n in pairs(responses) do if short(n)==short(author) then gear[n]=data end end; refresh()
@@ -489,6 +507,16 @@ end)
 SLASH_GREEDLOOT1="/greed"
 SlashCmdList.GREEDLOOT=function(msg)
  local cmd,arg=msg:match("^(%S*)%s*(.-)$")
+ if cmd=="admin" then
+  if not (ownerName(UnitName("player")) or (UnitFullName and ownerName(UnitFullName("player")))) then return end
+  if arg=="list" then for n in pairs(adminNames) do print("GREED: Built-in admin: "..n) end; for n in pairs(GREEDLootDB.admins) do print("GREED: Admin: "..n) end; return end
+  if arg~="add" and arg~="remove" then print("GREED: /greed admin add|remove|list"); return end
+  if not UnitIsPlayer("target") then print("GREED: Target a player first."); return end
+  local n=UnitName("target"); local k=nameKey(n)
+  if not k or adminNames[k] then print("GREED: Built-in admin cannot be changed."); return end
+  GREEDLootDB.admins[k]=arg=="add" and true or nil
+  send("ADMIN\t0\t"..arg.."\t"..n); permissions(); print("GREED: "..arg.." "..n); return
+ elseif cmd=="sound" then GREEDLootDB.muteRoll=not GREEDLootDB.muteRoll; print("GREED: Roll sound "..(GREEDLootDB.muteRoll and "off" or "on")); return end
  if not isMaster() and cmd~="" then print("GREED: Read-only viewer."); return end
  if cmd=="quiet" then
   GREEDLootDB.quiet=not GREEDLootDB.quiet; print("GREED: automatic popup "..(GREEDLootDB.quiet and "disabled" or "enabled"))
@@ -609,7 +637,7 @@ end)
 launcher:SetScript("OnMouseUp",function(self,key)
  if key~="LeftButton" then return end
  if moving then stopLauncher(self); return end
- if not IsControlKeyDown() and self:IsMouseOver() then f:SetShown(not f:IsShown()) end
+ if not IsControlKeyDown() and self:IsMouseOver() then if self.notice then self.notice:Hide() end; f:SetShown(not f:IsShown()) end
 end)
 launcher:SetScript("OnHide",stopLauncher)
 launcher:SetScript("OnEnter",function(self)
@@ -635,3 +663,42 @@ launcherEvents:SetScript("OnEvent",function(self,event,name)
  end
  self:UnregisterEvent("ADDON_LOADED")
 end)
+
+-- Current roll preview and launcher notification.
+local function rollCard(parent,w,h)
+ local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
+ b:SetSize(w,h)
+ b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+ b:SetBackdropColor(.09,.10,.12,.98); b:SetBackdropBorderColor(.85,.65,.32,1)
+ b.pic=b:CreateTexture(nil,"ARTWORK"); b.pic:SetSize(32,32); b.pic:SetPoint("LEFT",8,0)
+ b.title=label(b,"",48,-5); b.title:SetTextColor(.94,.75,.39)
+ b.name=label(b,"",48,-24); b.name:SetWidth(w-56); b.name:SetWordWrap(false); b.name:SetJustifyH("LEFT")
+ b:SetScript("OnEnter",function(self) showGearTip(self,self.link) end)
+ b:SetScript("OnLeave",function(self) if not self.pinned then gearTip:Hide() end end)
+ b:SetScript("OnClick",function(self) self.pinned=not self.pinned; if self.pinned then showGearTip(self,self.link) else gearTip:Hide() end end)
+ b:SetScript("OnHide",function(self) self.pinned=false; if gearTip:GetOwner()==self then hideTips() end end)
+ b:Hide(); return b
+end
+local preview=rollCard(f,250,48); preview:SetPoint("TOPRIGHT",-86,-10)
+local notice=rollCard(UIParent,260,52); notice:SetFrameStrata("HIGH"); launcher.notice=notice
+local lastRoll
+local function fillCard(b,link,title)
+ b.link=link; b.title:SetText(title); b.name:SetText(link); b.pic:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
+end
+local function anchorNotice()
+ notice:ClearAllPoints()
+ local x=launcher:GetCenter(); local width=UIParent:GetWidth()
+ if x and x>width/2 then notice:SetPoint("RIGHT",launcher,"LEFT",-8,0) else notice:SetPoint("LEFT",launcher,"RIGHT",8,0) end
+end
+notice:SetClampedToScreen(true)
+notice:SetScript("OnUpdate",anchorNotice)
+updateRollUI=function()
+ local link=active and not test and sessionLink
+ if not link then lastRoll=nil; preview:Hide(); notice:Hide(); return end
+ fillCard(preview,link,"Currently rolling"); preview:Show()
+ local key=(sessionID or tostring(host))..link
+ if key~=lastRoll then
+  lastRoll=key; fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
+  if not (GREEDLootDB and GREEDLootDB.muteRoll) and PlaySound then pcall(PlaySound,856,"SFX") end
+ end
+end
