@@ -190,6 +190,11 @@ button(body,"End session",750,-6,110,function() if not test and active and sessi
 button(body,"Previous",8,-425,85,function() offset=offset-8; refresh() end)
 button(body,"Next",98,-425,85,function() offset=offset+8; refresh() end)
 button(body,"Vote",188,-425,110,function() if active and selected and responses[selected]~="-" then if test then votes={[selected]=true} elseif council(mine()) and sessionID then ballots[mine()]=short(selected); send("VOTE\t"..sessionID.."\t"..short(selected)) end; refresh() end end)
+local function clearLoot()
+ active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
+ responses={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
+ item:SetText(""); refresh()
+end
 button(body,"Record award",303,-425,120,function()
  if not active or not selected or responses[selected]=="-" then return end
  if not test and (not leader() or short(host)~=mine()) then return end
@@ -199,7 +204,11 @@ button(body,"Record award",303,-425,120,function()
   SendChatMessage("[GREED] Award recorded: "..sessionLink.." -> "..selected,"RAID")
   send("END\t"..sessionID)
  end
- active=false; incoming=nil; refresh()
+ clearLoot()
+end)
+button(body,"Clear",570,-425,90,function()
+ if active and not test and short(host)==mine() and sessionID then send("END\t"..sessionID) end
+ clearLoot()
 end)
 local function authorized(sender)
  for i=1,GetNumGroupMembers() do
@@ -267,7 +276,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    if op=="COUNCIL" and short(author)==short(host) then liveCouncil[short(data)]=true; if short(data)==mine() and not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
    elseif op=="VOTE" and council(author) then for n,req in pairs(responses) do if short(n)==data and req~="-" then ballots[short(author)]=data; break end end; refresh()
    elseif op=="GEAR" then for n in pairs(responses) do if short(n)==short(author) then gear[n]=data end end; refresh()
-   elseif op=="END" and short(author)==short(host) then active=false; incoming=nil; refresh() end
+   elseif op=="END" and short(author)==short(host) then clearLoot() end
   end
   return
  elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) then
@@ -297,7 +306,7 @@ SlashCmdList.GREEDLOOT=function(msg)
    if arg~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(incoming),"RAID") end
   end
  elseif cmd=="history" then
-  for _,entry in ipairs(GREEDLootDB.history or {}) do print(entry.item,entry.recipient,entry.response) end
+  for _,entry in ipairs(GREEDLootDB.history or {}) do print(entry.time and date("%d/%m/%Y %H:%M",entry.time) or "Date unavailable",entry.item,entry.recipient,entry.response) end
  elseif cmd=="gear" then
   if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),"RAID") end
  elseif cmd=="test" then
@@ -327,7 +336,7 @@ local function page(name)
   f.extraButtons[1]:Show()
  elseif name=="History" then
   local lines={"Recorded awards (latest 15)"}
-  local h=GREEDLootDB.history or {}; for i=#h,math.max(1,#h-14),-1 do local e=h[i]; lines[#lines+1]=(e.item or "?").."  ->  "..e.recipient.."  "..e.response end
+  local h=GREEDLootDB.history or {}; for i=#h,math.max(1,#h-14),-1 do local e=h[i]; lines[#lines+1]=(e.time and date("%d/%m/%Y %H:%M",e.time) or "Date unavailable").."  |  "..(e.item or "?").."  ->  "..e.recipient.."  "..e.response end
   info:SetText(table.concat(lines,"\n"))
  elseif name=="Settings" then
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
