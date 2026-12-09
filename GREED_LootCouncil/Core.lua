@@ -18,11 +18,13 @@ end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
 local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.74,.43)
 local function masterUnit()
- if not IsInRaid() or not GetLootMethod then return end
- local method,party,raid=GetLootMethod()
- if method~="master" then return end
- if raid and raid>0 then return "raid"..raid end
+ local getter=GetLootMethod or (C_PartyInfo and C_PartyInfo.GetLootMethod)
+ if not getter then return end
+ local method,party,raid=getter()
+ if method~="master" and method~="MASTER" and not (Enum and Enum.LootMethod and Enum.LootMethod.Masterloot~=nil and method==Enum.LootMethod.Masterloot) then return end
+ if IsInRaid() and type(raid)=="number" and raid>0 and UnitExists("raid"..raid) then return "raid"..raid end
  if party==0 or raid==0 then return "player" end
+ if type(party)=="number" and party>0 and UnitExists("party"..party) then return "party"..party end
 end
 local function isMaster()
  local u=masterUnit(); return u and UnitIsUnit(u,"player") or false
