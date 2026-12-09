@@ -17,28 +17,13 @@ local function label(parent, text, x,y, template)
 end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
 local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.74,.43)
-local observedMaster
-local function masterUnit()
- local getter=GetLootMethod or (C_PartyInfo and C_PartyInfo.GetLootMethod)
- if getter then
-  local ok,method,party,raid=pcall(getter)
-  if ok and method~=nil then
-   local master=method=="master" or method=="MASTER" or (Enum and Enum.LootMethod and Enum.LootMethod.Masterloot~=nil and method==Enum.LootMethod.Masterloot)
-   if not master then return end
-   if IsInRaid() and type(raid)=="number" and raid>0 and UnitExists("raid"..raid) then return "raid"..raid end
-   if party==0 or raid==0 then return "player" end
-   if type(party)=="number" and party>0 and UnitExists("party"..party) then return "party"..party end
-  end
- end
- if not observedMaster or not IsInGroup() then return end
- if UnitGUID("player")==observedMaster then return "player" end
- for i=1,GetNumGroupMembers() do
-  local u=(IsInRaid() and "raid" or "party")..i
-  if UnitGUID(u)==observedMaster then return u end
- end
+local adminNames={["nippy cleric"]=true,["singorn nugtusk"]=true}
+local function isAdminName(name)
+ if type(name)~="string" then return false end
+ return adminNames[name:match("^[^-]+"):lower()] == true
 end
 local function isMaster()
- local u=masterUnit(); return u and UnitIsUnit(u,"player") or false
+ return isAdminName(UnitName("player"))
 end
 local controls={}
 local body=CreateFrame("Frame",nil,f)
@@ -393,10 +378,7 @@ if hooksecurefunc and ContainerFrameItemButton_OnModifiedClick then
  hooksecurefunc("ContainerFrameItemButton_OnModifiedClick",bagShiftClick)
 end
 local function authorized(sender)
- local u=masterUnit()
- if not u then return false end
- local n,realm=UnitFullName(u)
- return n and (sender==n or sender==n.."-"..(realm or "")) or false
+ return isAdminName(sender)
 end
 local function permissions()
  local allowed=isMaster()
@@ -435,7 +417,6 @@ end)
 events:RegisterEvent("INSPECT_READY")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("ADDON_LOADED")
-events:RegisterEvent("CHAT_MSG_SYSTEM")
 events:RegisterEvent("CHAT_MSG_RAID")
 events:RegisterEvent("CHAT_MSG_RAID_LEADER")
 events:RegisterEvent("CHAT_MSG_ADDON")
@@ -450,23 +431,7 @@ local function responseToken(message)
 end
 events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  local request=responseToken(msg)
- if event=="CHAT_MSG_SYSTEM" then
-  local clean=type(msg)=="string" and msg:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|Hplayer:[^|]+|h(.-)|h","%1") or ""
-  local name=clean:match("^(.+) is now the loot master[%.!]?$")
-  if name then
-   name=name:gsub("^%[",""):gsub("%]$","")
-   observedMaster=nil
-   for i=0,GetNumGroupMembers() do
-    local u=i==0 and "player" or ((IsInRaid() and "raid" or "party")..i)
-    local n,realm=UnitFullName(u)
-    if n and (name==n or name==n.."-"..(realm or "")) then observedMaster=UnitGUID(u); break end
-   end
-   permissions()
-  elseif clean:match("^Looting set to ") then
-   observedMaster=nil; permissions()
-  end
-  return
- elseif event=="INSPECT_READY" then
+ if event=="INSPECT_READY" then
   if pending and msg==pending.guid then
    local u=raidUnit(pending.name); local value="Unavailable"
    if u and UnitGUID(u)==pending.guid then local ok,result=pcall(equipped,pending.link,u); if ok then value=result else value="Equipment API error" end end
@@ -484,7 +449,6 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   f:SetSize(math.max(900,math.min(1600,tonumber(GREEDLootDB.width) or 900)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
  elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LOOT_METHOD_CHANGED" then
-  if not IsInGroup() then observedMaster=nil end
   permissions()
   if active and not test and not authorized(host) then clearLoot() end
   if not IsInRaid() and not test then active=false; incoming=nil; sessionID=nil; refresh() end
