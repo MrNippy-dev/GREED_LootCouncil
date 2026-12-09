@@ -1,6 +1,6 @@
 local addon = ...
 local f = CreateFrame("Frame", "GREEDLootCouncilFrame", UIParent, "BackdropTemplate")
-f:SetSize(900, 650)
+f:SetSize(900, 610)
 f:SetClampedToScreen(true)
 f:SetPoint("CENTER")
 f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
@@ -34,7 +34,7 @@ button(f,"X",858,-10,28,function() f:Hide() end)
 local mini=false
 button(f,"_",824,-10,28,function()
  mini=not mini
- f:SetHeight(mini and 65 or 650)
+ f:SetHeight(mini and 65 or 610)
  body:SetShown(not mini)
  if f.tabs then f.tabs:SetShown(not mini) end
  if f.extra then f.extra:SetShown(not mini and f.page~="Loot Council") end
@@ -44,16 +44,22 @@ local item=CreateFrame("EditBox",nil,body,"InputBoxTemplate")
 item:SetSize(540,28); item:SetPoint("TOPLEFT",8,-8); item:SetAutoFocus(false)
 local status=label(body,"No active loot session",8,-48)
 local rows={}
-local comparison=label(body,"Select a candidate to compare equipment",12,-414)
+local comparison=label(body,"Select a candidate to compare equipment",12,-358)
 comparison:SetWidth(850); comparison:SetJustifyH("LEFT")
 local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint("TOPLEFT",570,-6)
 local itemHover=CreateFrame("Button",nil,body); itemHover:SetAllPoints(icon)
 itemHover:SetScript("OnEnter",function(self) local link=item:GetText(); if link:find("|Hitem:",1,true) then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
 itemHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
+local function lootIcon(link)
+ local id=type(link)=="string" and tonumber(link:match("item:(%d+)"))
+ if not id then return end
+ if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(id) end
+ if GetItemIcon then return GetItemIcon(id) end
+end
 local function insertLootLink(link)
  if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
  item:SetText(link)
- icon:SetTexture(GetItemIcon and GetItemIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
+ icon:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
  item:ClearFocus()
  return true
 end
@@ -81,14 +87,23 @@ item:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 item:SetScript("OnEnterPressed",function(self) insertLootLink(self:GetText()); self:ClearFocus() end)
 item:SetScript("OnTextChanged",function(self)
  local link=self:GetText()
- if link:find("|Hitem:",1,true) and GetItemIcon then icon:SetTexture(GetItemIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark") end
+ if link:find("|Hitem:",1,true) then icon:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark") end
 end)
 local headers={{"Character",12},{"Request",265},{"Equipped gear",390},{"Vote",770}}
 for _,h in ipairs(headers) do label(body,h[1],h[2],-78):SetTextColor(.79,.64,.39) end
+local function raidUnit(name)
+ if not name then return end
+ for i=1,GetNumGroupMembers() do
+  local u="raid"..i
+  local n,realm=UnitFullName(u)
+  local roster=GetRaidRosterInfo(i)
+  if name==roster or name==n or (n and name==n.."-"..(realm or "")) or (n and Ambiguate(name,"none")==Ambiguate(n,"none")) then return u end
+ end
+end
 local function classFor(name)
  if not name then return end
  if name=="Example Priest" then return "PRIEST" elseif name=="Example Warrior" then return "WARRIOR" elseif name=="Example Mage" then return "MAGE" end
- for i=1,GetNumGroupMembers() do local u="raid"..i; local n,realm=UnitFullName(u); if n and (name==n or name==n.."-"..(realm or "")) then local _,c=UnitClass(u); return c end end
+ local u=raidUnit(name); if u then local _,c=UnitClass(u); return c end
 end
 local gear={}
 local votes={}
@@ -108,28 +123,39 @@ local function short(n) return n and Ambiguate(n,"none") end
 local function mine() return UnitName("player") end
 local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
-local function equipped(link)
+local function equipped(link,unit)
  if not link then return "Unavailable" end
  local _,_,_,_,_,_,_,_,loc=GetItemInfo(link)
+ if not loc and C_Item and C_Item.GetItemInfoInstant then local _,_,_,l=C_Item.GetItemInfoInstant(link); loc=l end
  local out={}
- for _,slot in ipairs(slotMap[loc] or {}) do out[#out+1]=GetInventoryItemLink("player",slot) or "Empty" end
+ for _,slot in ipairs(slotMap[loc] or {}) do out[#out+1]=GetInventoryItemLink(unit or "player",slot) or (unit and "Not returned" or "Empty") end
  return #out>0 and table.concat(out," / ") or "Unavailable"
 end
 local function leader() return IsInRaid() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) end
 local responses={}
 local active=false
 local test=false
-local function refresh()
+local refresh
+local queue,pending={},nil
+local function enqueue(name)
+ if not active or test or responses[name]=="-" then return end
+ if pending and pending.name==name then return end
+ for _,q in ipairs(queue) do if q.name==name then return end end
+ queue[#queue+1]={name=name,link=sessionLink,session=sessionID,store=gear}; gear[name]="Queued"
+end
+refresh=function()
  local names={}
  for name in pairs(responses) do names[#names+1]=name end
  table.sort(names,function(a,b) local rank={["++"]=1,["+"]=2,["OS"]=3,["-"]=4}; local x,y=rank[responses[a]] or 5,rank[responses[b]] or 5; if x==y then return a<b end return x<y end)
- offset=math.max(0,math.min(offset,#names-10))
- for i=1,10 do
+ offset=math.max(0,math.min(offset,math.floor(math.max(0,#names-1)/8)*8))
+ for i=1,8 do
   if not rows[i] then
-   local b=button(body,"",8,-100-(i-1)*30,860,function(self) selected=self.candidate; refresh() end)
+   local b=button(body,"",8,-100-(i-1)*30,860,function(self) selected=self.candidate; if not test and selected and (not gear[selected] or not gear[selected]:find("|Hitem:",1,true)) then enqueue(selected) end; refresh() end)
    b.cols={}
    for j,x in ipairs({32,257,382,762}) do local t=label(b,"",x,-6); t:SetWidth(({215,115,370,90})[j]); t:SetJustifyH("LEFT"); t:SetWordWrap(false); b.cols[j]=t end
    b.classIcon=b:CreateTexture(nil,"ARTWORK"); b.classIcon:SetSize(20,20); b.classIcon:SetPoint("LEFT",6,0)
+   b:HookScript("OnEnter",function(self) local g=gear[self.candidate]; local link=g and g:match("(|c%x+|Hitem:.-|h.-|h|r)"); if link then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
+   b:HookScript("OnLeave",function() GameTooltip:Hide() end)
    rows[i]=b
   end
   local name=names[i+offset]
@@ -148,7 +174,7 @@ local function refresh()
   end
  end
  comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..item:GetText()) or "Select a candidate to compare equipment")
- local texture=sessionLink and GetItemIcon and GetItemIcon(sessionLink); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
+ local texture=lootIcon(item:GetText()); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
  status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses")
 end
 button(body,"Announce",630,-6,110,function()
@@ -161,10 +187,10 @@ button(body,"Announce",630,-6,110,function()
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
 end)
 button(body,"End session",750,-6,110,function() if not test and active and sessionID and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
-button(body,"Previous",8,-465,85,function() offset=offset-10; refresh() end)
-button(body,"Next",98,-465,85,function() offset=offset+10; refresh() end)
-button(body,"Vote",188,-465,110,function() if active and selected and responses[selected]~="-" then if test then votes={[selected]=true} elseif council(mine()) and sessionID then ballots[mine()]=short(selected); send("VOTE\t"..sessionID.."\t"..short(selected)) end; refresh() end end)
-button(body,"Record award",303,-465,120,function()
+button(body,"Previous",8,-425,85,function() offset=offset-8; refresh() end)
+button(body,"Next",98,-425,85,function() offset=offset+8; refresh() end)
+button(body,"Vote",188,-425,110,function() if active and selected and responses[selected]~="-" then if test then votes={[selected]=true} elseif council(mine()) and sessionID then ballots[mine()]=short(selected); send("VOTE\t"..sessionID.."\t"..short(selected)) end; refresh() end end)
+button(body,"Record award",303,-425,120,function()
  if not active or not selected or responses[selected]=="-" then return end
  if not test and (not leader() or short(host)~=mine()) then return end
  if not test then
@@ -186,13 +212,45 @@ local function authorized(sender)
  return false
 end
 local events=CreateFrame("Frame")
+local nextInspect=0
+local function finishInspect(value)
+ local q=pending; pending=nil; nextInspect=GetTime()+2
+ if q and q.store==gear and active and not test and responses[q.name]~="-" then
+  if not (gear[q.name] and gear[q.name]:find("|Hitem:",1,true)) then gear[q.name]=value end
+  refresh()
+ end
+end
+events:SetScript("OnUpdate",function()
+ if pending then if GetTime()>pending.deadline then finishInspect("Inspect timed out") end; return end
+ if #queue==0 or GetTime()<nextInspect or InCombatLockdown() or (InspectFrame and InspectFrame:IsShown()) then return end
+ local q=table.remove(queue,1)
+ if not active or test or q.store~=gear or responses[q.name]=="-" then return end
+ if gear[q.name] and gear[q.name]:find("|Hitem:",1,true) then return end
+ local u=raidUnit(q.name)
+ if not u or not UnitExists(u) then gear[q.name]="Player not found"; refresh(); return end
+ if not CanInspect or not NotifyInspect then gear[q.name]="Inspect unavailable"; refresh(); return end
+ if not CanInspect(u) or (CheckInteractDistance and not CheckInteractDistance(u,1)) then gear[q.name]="Out of range / unavailable"; refresh(); return end
+ q.guid=UnitGUID(u); q.deadline=GetTime()+5; pending=q; gear[q.name]="Inspecting..."; refresh()
+ local ok=pcall(NotifyInspect,u); if not ok then finishInspect("Inspect blocked") end
+end)
+events:RegisterEvent("INSPECT_READY")
+events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("CHAT_MSG_RAID")
 events:RegisterEvent("CHAT_MSG_RAID_LEADER")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
- if event=="ADDON_LOADED" then
+ if event=="INSPECT_READY" then
+  if pending and msg==pending.guid then
+   local u=raidUnit(pending.name); local value="Unavailable"
+   if u and UnitGUID(u)==pending.guid then local ok,result=pcall(equipped,pending.link,u); if ok then value=result end end
+   finishInspect(value)
+  end
+  return
+ elseif event=="GET_ITEM_INFO_RECEIVED" then
+  local texture=lootIcon(item:GetText()); if texture then icon:SetTexture(texture) end; return
+ elseif event=="ADDON_LOADED" then
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
   GREEDLootDB.council=GREEDLootDB.council or {}
@@ -223,7 +281,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    end
   end
  elseif (active or incoming) and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
-  responses[sender]=msg; if short(sender)==mine() and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
+  responses[sender]=msg; if msg~="-" and short(sender)~=mine() and active then enqueue(sender) end; if short(sender)==mine() and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and msg:sub(1,13)=="[GREED GEAR] " then
   gear[sender]=msg:sub(14); refresh()
  end
@@ -259,6 +317,7 @@ local extra=CreateFrame("Frame",nil,f); extra:SetPoint("TOPLEFT",12,-108); extra
 local info=label(extra,"",12,-12); info:SetWidth(840); info:SetJustifyH("LEFT")
 local entry=CreateFrame("EditBox",nil,extra,"InputBoxTemplate"); entry:SetSize(300,30); entry:SetPoint("TOPLEFT",12,-52); entry:SetAutoFocus(false)
 local function page(name)
+ for n,b in pairs(f.tabButtons or {}) do b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .28,n==name and .65 or .29,n==name and .36 or .33,1) end
  f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
  entry:SetShown(name=="Council Members")
  for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
@@ -282,7 +341,7 @@ f.extraButtons={
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
 }
 for i,name in ipairs({"Loot Council","Council Members","History","Settings"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
-button(body,"Test session",440,-465,120,function() SlashCmdList.GREEDLOOT("test") end)
+button(body,"Test session",440,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
-label(body,"Developed by Mr Nippy",16,-500,"GameFontDisableSmall")
+label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
 f:Hide()
