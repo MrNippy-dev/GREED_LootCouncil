@@ -366,7 +366,15 @@ events:RegisterEvent("CHAT_MSG_RAID")
 events:RegisterEvent("CHAT_MSG_RAID_LEADER")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
+local function responseToken(message)
+ if type(message)~="string" then return end
+ local trimmed=message:match("^%s*(.-)%s*$")
+ if trimmed:sub(1,2)=="++" then return "++" end
+ if trimmed:sub(1,1)=="+" then return "+" end
+ if trimmed=="-" or trimmed=="OS" then return trimmed end
+end
 events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
+ local request=responseToken(msg)
  if event=="INSPECT_READY" then
   if pending and msg==pending.guid then
    local u=raidUnit(pending.name); local value="Unavailable"
@@ -408,7 +416,8 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
     if not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
    end
   end
- elseif (active or incoming) and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
+ elseif (active or incoming) and not test and request and type(sender)=="string" then
+   msg=request
   responses[sender]=msg; if msg~="-" and not isMe(sender) and active then enqueue(sender) end; if isMe(sender) and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and responses[sender]~="-" then
   local supplied=links(msg); if #supplied>0 then
