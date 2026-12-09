@@ -73,7 +73,7 @@ local function send(payload)
 end
 local function short(n) return n and Ambiguate(n,"none") end
 local function mine() return UnitName("player") end
-local function council(n) return liveCouncil[short(n)] or short(n)==short(host) end
+local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
 local function equipped(link)
  if not link then return "Unavailable" end
@@ -127,7 +127,7 @@ button(body,"Announce",630,-6,110,function()
  for n in pairs(liveCouncil) do send("COUNCIL\t"..sessionID.."\t"..n) end
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
 end)
-button(body,"End session",750,-6,110,function() if not test and active and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
+button(body,"End session",750,-6,110,function() if not test and active and sessionID and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
 button(body,"Previous",8,-465,85,function() offset=offset-10; refresh() end)
 button(body,"Next",98,-465,85,function() offset=offset+10; refresh() end)
 button(body,"Vote",188,-465,110,function() if active and selected and responses[selected]~="-" then if test then votes={[selected]=true} elseif council(mine()) and sessionID then ballots[mine()]=short(selected); send("VOTE\t"..sessionID.."\t"..short(selected)) end; refresh() end end)
@@ -140,7 +140,7 @@ button(body,"Record award",303,-465,120,function()
   SendChatMessage("[GREED] Award recorded: "..sessionLink.." -> "..selected,"RAID")
   send("END\t"..sessionID)
  end
- active=false; refresh()
+ active=false; incoming=nil; refresh()
 end)
 local function authorized(sender)
  for i=1,GetNumGroupMembers() do
@@ -175,7 +175,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   elseif id==sessionID and active and not test then
    if op=="COUNCIL" and short(author)==short(host) then liveCouncil[short(data)]=true; if short(data)==mine() and not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
    elseif op=="VOTE" and council(author) then for n,req in pairs(responses) do if short(n)==data and req~="-" then ballots[short(author)]=data; break end end; refresh()
-   elseif op=="GEAR" then gear[author]=data; refresh()
+   elseif op=="GEAR" then for n in pairs(responses) do if short(n)==short(author) then gear[n]=data end end; refresh()
    elseif op=="END" and short(author)==short(host) then active=false; incoming=nil; refresh() end
   end
   return
