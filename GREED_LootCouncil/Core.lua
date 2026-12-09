@@ -217,5 +217,5 @@ f.extraButtons={
 }
 for i,name in ipairs({"Loot Council","Council Members","History","Settings"}) do button(tabs,name,(i-1)*170,0,160,function() page(name) end) end
 f.page="Loot Council"
-label(body,"Developed by MrNippy & Beaf",16,-500,"GameFontDisableSmall")
+label(body,"Developed by Mr Nippy",16,-500,"GameFontDisableSmall")
 f:Hide()
