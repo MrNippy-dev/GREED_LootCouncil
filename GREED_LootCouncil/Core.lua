@@ -174,14 +174,32 @@ local active=false
 local test=false
 local refresh
 local function links(value)
- local out={}; for link in (value or ""):gmatch("(|c%x+|Hitem:.-|h.-|h|r)") do out[#out+1]=link end; return out
+ local out={}; for link in (value or ""):gmatch("(|Hitem:[^|]+|h.-|h)") do out[#out+1]=link end; return out
 end
 local function duplicate(name)
  local id=sessionLink and sessionLink:match("item:(%d+)"); if not id then return false end
  for _,link in ipairs(links(gear[name])) do if link:match("item:(%d+)")==id then return true end end
  return false
 end
-local function hideTips() if GameTooltip then GameTooltip:Hide() end end
+local pinnedLink
+local gearTip=CreateFrame("GameTooltip","GREEDLootEquipmentTooltip",UIParent,"GameTooltipTemplate")
+gearTip:SetFrameStrata("TOOLTIP")
+local function hideTips()
+ pinnedLink=nil
+ gearTip:Hide()
+end
+local function showGearTip(owner,link)
+ if not link then return end
+ gearTip:SetOwner(owner,"ANCHOR_RIGHT")
+ gearTip:ClearLines()
+ local ok=pcall(gearTip.SetHyperlink,gearTip,link)
+ if not ok then
+  local payload=link:match("|H([^|]+)|h")
+  if payload then ok=pcall(gearTip.SetHyperlink,gearTip,payload) end
+ end
+ if ok then gearTip:Show() else gearTip:Hide() end
+end
+body:HookScript("OnHide",hideTips)
 f:HookScript("OnHide",hideTips)
 local lastCaptured,lastCaptureTime
 captureLink=function(link)
@@ -215,12 +233,18 @@ refresh=function()
     local part=CreateFrame("Button",nil,b)
     part:SetHeight(28); part:SetFrameLevel(b:GetFrameLevel()+5); part:EnableMouse(true)
     part.text=label(part,"",0,-5); part.text:SetJustifyH("LEFT"); part.text:SetWordWrap(false)
+    part:RegisterForClicks("LeftButtonUp")
     part:SetScript("OnEnter",function(self)
-     if not self.link then return end
-     GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show()
+     if not pinnedLink then showGearTip(self,self.link) end
     end)
-    part:SetScript("OnLeave",hideTips); part:SetScript("OnHide",hideTips)
-    part:SetScript("OnClick",function() selected=b.candidate; refresh() end)
+    part:SetScript("OnLeave",function() if not pinnedLink then gearTip:Hide() end end)
+    part:SetScript("OnHide",function(self) if gearTip:GetOwner()==self then hideTips() end end)
+    part:SetScript("OnClick",function(self)
+     if not self.link then return end
+     if pinnedLink==self.link and gearTip:GetOwner()==self then hideTips(); return end
+     pinnedLink=self.link
+     showGearTip(self,self.link)
+    end)
     b.gearParts[k]=part
    end
    rows[i]=b
@@ -248,7 +272,8 @@ refresh=function()
    for k,part in ipairs(b.gearParts) do
     local v=parts[k]; part:ClearAllPoints(); part:SetPoint("TOPLEFT",b,"TOPLEFT",382+(k-1)*width/2,0)
     part:SetWidth(#parts==2 and width/2 or width); part.text:SetWidth(part:GetWidth()-4)
-    part.link=links(v)[1]; part.text:SetText(v or ""); part:SetShown(v~=nil)
+    local newLink=links(v)[1]; if part.link~=newLink and gearTip:GetOwner()==part then hideTips() end
+    part.link=newLink; part.text:SetText(v or ""); part:SetShown(v~=nil)
    end
     local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
   end
