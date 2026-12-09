@@ -39,7 +39,7 @@ local body=CreateFrame("Frame",nil,f)
 body:SetPoint("TOPLEFT",12,-108); body:SetPoint("BOTTOMRIGHT",-12,12)
 local function button(parent,text,x,y,w,fn)
  local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
- b:SetSize(w,30); b:SetPoint("TOPLEFT",x,y)
+ b:SetSize(w,30); if parent==body and y==-425 then b:SetPoint("BOTTOMLEFT",parent,"BOTTOMLEFT",x,38) else b:SetPoint("TOPLEFT",x,y) end
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
  b:SetBackdropColor(.13,.14,.17,1); b:SetBackdropBorderColor(.28,.29,.33,1)
  local t=b:CreateFontString(nil,"OVERLAY","GameFontHighlight"); t:SetPoint("CENTER"); t:SetTextColor(.88,.89,.92); b:SetFontString(t)
@@ -70,8 +70,8 @@ item:SetSize(540,28); item:SetPoint("TOPLEFT",8,-8); item:SetAutoFocus(false)
 local status=label(body,"No active loot session",8,-48)
 local rows={}
 local comparison=label(body,"Select a candidate to compare equipment",12,-358)
-comparison:SetWidth(850); comparison:SetJustifyH("LEFT")
-local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint("TOPLEFT",570,-6)
+comparison:ClearAllPoints(); comparison:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",12,80); comparison:SetWidth(850); comparison:SetJustifyH("LEFT")
+local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint("TOPLEFT",570,-6); icon:Hide()
 local itemHover=CreateFrame("Button",nil,body); itemHover:SetAllPoints(icon)
 itemHover:SetScript("OnEnter",function(self) local link=item:GetText(); if link:find("|Hitem:",1,true) then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
 itemHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
@@ -159,6 +159,7 @@ local gear={}
 local votes={}
 local selected
 local offset=0
+local function pageSize() return math.max(1,math.floor((f:GetHeight()-300)/30)) end
 local sessionLink
 local incoming
 local host
@@ -245,8 +246,10 @@ refresh=function()
  local names={}
  for name in pairs(responses) do names[#names+1]=name end
  table.sort(names,function(a,b) local rank={["++"]=1,["+"]=2,["OS"]=3,["-"]=4}; local x,y=rank[responses[a]] or 5,rank[responses[b]] or 5; if x==y then return a<b end return x<y end)
- offset=math.max(0,math.min(offset,math.floor(math.max(0,#names-1)/8)*8))
- for i=1,8 do
+ local count=pageSize()
+ offset=math.max(0,math.min(math.floor(offset/count)*count,math.floor(math.max(0,#names-1)/count)*count))
+ for i=count+1,#rows do rows[i]:Hide() end
+ for i=1,count do
   if not rows[i] then
    local b=button(body,"",8,-100-(i-1)*30,860,function(self) selected=self.candidate; if not test and selected and (not gear[selected] or not gear[selected]:find("|Hitem:",1,true)) then enqueue(selected) end; refresh() end)
    b.cols={}
@@ -328,8 +331,8 @@ local function announce()
 end
 controls[#controls+1]=button(body,"Announce",630,-6,110,announce)
 controls[#controls+1]=button(body,"End session",750,-6,110,function() if not isMaster() then return end; if not test and active and sessionID and isMe(host) then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
-button(body,"Previous",8,-425,85,function() offset=offset-8; refresh() end)
-button(body,"Next",98,-425,85,function() offset=offset+8; refresh() end)
+button(body,"Previous",8,-425,85,function() offset=offset-pageSize(); refresh() end)
+button(body,"Next",98,-425,85,function() offset=offset+pageSize(); refresh() end)
 local function clearLoot()
  active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
  responses={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
@@ -370,14 +373,14 @@ button(awardDialog,"Confirm award",14,-115,150,confirmAward)
 button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
 awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
 awardDialog:Hide()
-controls[#controls+1]=button(body,"Award + message",625,-425,195,function()
+controls[#controls+1]=button(body,"Award + message",550,-425,195,function()
  if not isMaster() then return end
  if not active then print("GREED: No active loot session."); return end
  if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
  if not test and (not leader() or not isMe(host)) then print("GREED: Only the admin who started this roll can award it."); return end
  awardSession=sessionID; awardWinner=selected; awardStore=responses; awardTitle:SetText("Winner: "..selected.."\nAdd a custom raid announcement:"); awardInput:SetText("Congratulations!"); awardDialog:Show(); awardInput:SetFocus(); awardInput:HighlightText()
 end)
-controls[#controls+1]=button(body,"Clear",513,-425,90,function()
+controls[#controls+1]=button(body,"Clear",450,-425,90,function()
  if not isMaster() then return end
  if active and not test and isMe(host) and sessionID then send("END\t"..sessionID) end
  clearLoot()
