@@ -92,11 +92,22 @@ itemHover:SetScript("OnClick",function()
  local kind,id,link=GetCursorInfo()
  if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() else item:SetFocus() end
 end)
+local function wantsLink()
+ return f:IsShown() and body:IsShown() and not (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
+end
 if ChatEdit_InsertLink then
  local original=ChatEdit_InsertLink
  ChatEdit_InsertLink=function(link,...)
-  if f:IsShown() and body:IsShown() and not (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()) and captureLink and captureLink(link) then return true end
+  if wantsLink() and captureLink and captureLink(link) then return true end
   return original(link,...)
+ end
+end
+-- Some clients bypass ChatEdit_InsertLink for modified item clicks.
+if HandleModifiedItemClick then
+ local originalModified=HandleModifiedItemClick
+ HandleModifiedItemClick=function(link,...)
+  if wantsLink() and IsShiftKeyDown() and captureLink and captureLink(link) then return true end
+  return originalModified(link,...)
  end
 end
 item:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
@@ -171,20 +182,13 @@ local function duplicate(name)
  return false
 end
 local queueLabel=label(body,"Queue: 0",12,-397)
-local compareTips={}
-local function hideTips() for _,tip in ipairs(compareTips) do tip:Hide() end end
-local function showTips(owner)
- hideTips(); if not selected or not sessionLink then return end
- local all={sessionLink}; for _,link in ipairs(links(gear[selected])) do all[#all+1]=link end
- for i,link in ipairs(all) do
-  local tip=compareTips[i]; if not tip then tip=CreateFrame("GameTooltip","GREEDCompareTip"..i,UIParent,"GameTooltipTemplate"); compareTips[i]=tip end
-  tip:SetOwner(owner,"ANCHOR_NONE"); tip:ClearAllPoints(); if i==1 then tip:SetPoint("BOTTOMLEFT",owner,"TOPLEFT",0,4) else tip:SetPoint("TOPLEFT",compareTips[i-1],"TOPRIGHT",4,0) end; tip:SetHyperlink(link); tip:Show()
- end
-end
-local compareButton=button(body,"Compare items",570,-358,140,function(self) showTips(self) end)
-compareButton:SetScript("OnLeave",hideTips); f:HookScript("OnHide",hideTips)
+local function hideTips() if GameTooltip then GameTooltip:Hide() end end
+f:HookScript("OnHide",hideTips)
+local lastCaptured,lastCaptureTime
 captureLink=function(link)
  if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
+ if link==lastCaptured and lastCaptureTime and GetTime()-lastCaptureTime<.15 then return true end
+ lastCaptured=link; lastCaptureTime=GetTime()
  if active and not test then if #lootQueue>=40 then print("GREED: Loot queue full."); return true end; lootQueue[#lootQueue+1]=link; if refresh then refresh() end; return true end
  return insertLootLink(link)
 end
@@ -207,8 +211,22 @@ refresh=function()
    b.cols={}
    for j,x in ipairs({32,257,382,762}) do local t=label(b,"",x,-6); t:SetWidth(({215,115,370,90})[j]); t:SetJustifyH("LEFT"); t:SetWordWrap(false); b.cols[j]=t end
    b.classIcon=b:CreateTexture(nil,"ARTWORK"); b.classIcon:SetSize(20,20); b.classIcon:SetPoint("LEFT",6,0)
-   b:HookScript("OnEnter",function(self) local g=gear[self.candidate]; local link=g and g:match("(|c%x+|Hitem:.-|h.-|h|r)"); if link then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
-   b:HookScript("OnLeave",function() GameTooltip:Hide() end)
+   b.gearHover=CreateFrame("Button",nil,b)
+   b.gearHover:SetPoint("TOPLEFT",b.cols[3],"TOPLEFT",0,4)
+   b.gearHover:SetPoint("BOTTOMRIGHT",b.cols[3],"BOTTOMRIGHT",0,-4)
+   b.gearHover:SetScript("OnEnter",function(self)
+    self.tipIndex=1; local all=links(gear[b.candidate]); if #all==0 then return end
+    GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:SetHyperlink(all[1]); GameTooltip:Show()
+   end)
+   b.gearHover:SetScript("OnLeave",hideTips)
+   b.gearHover:SetScript("OnHide",hideTips)
+   b.gearHover:SetScript("OnClick",function() selected=b.candidate; refresh() end)
+   b.gearHover:SetScript("OnMouseWheel",function(self,delta)
+    local all=links(gear[b.candidate]); if #all<2 then return end
+    self.tipIndex=((self.tipIndex or 1)-1+(delta>0 and -1 or 1))%#all+1
+    GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:SetHyperlink(all[self.tipIndex]); GameTooltip:Show()
+   end)
+   b.gearHover:EnableMouseWheel(true)
    rows[i]=b
    b:SetWidth(f:GetWidth()-40)
    b.cols[3]:SetWidth(f:GetWidth()-530)
@@ -295,6 +313,19 @@ button(body,"Clear",570,-425,90,function()
  if active and not test and short(host)==mine() and sessionID then send("END\t"..sessionID) end
  clearLoot()
 end)
+-- Fallback for bag implementations that do not call either link handler.
+local function bagShiftClick(self)
+ if not wantsLink() or not IsShiftKeyDown() then return end
+ local bag=self.GetBagID and self:GetBagID()
+ if bag==nil and self:GetParent() and self:GetParent().GetID then bag=self:GetParent():GetID() end
+ local slot=self.GetID and self:GetID()
+ if bag==nil or not slot then return end
+ local getter=(C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
+ if getter then local ok,link=pcall(getter,bag,slot); if ok and link then captureLink(link) end end
+end
+if hooksecurefunc and ContainerFrameItemButton_OnModifiedClick then
+ hooksecurefunc("ContainerFrameItemButton_OnModifiedClick",bagShiftClick)
+end
 local function authorized(sender)
  for i=1,GetNumGroupMembers() do
   local unit="raid"..i
