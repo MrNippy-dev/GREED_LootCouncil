@@ -1,5 +1,5 @@
 # GREED Loot Council v0.2.0 Alpha
-Developed by MrNippy & Beaf for WoW Forever EU.
+Developed by Mr Nippy for WoW Forever EU.
 
 Copy the inner GREED_LootCouncil directory to Interface/AddOns and reload.
 - /greed opens the window.
