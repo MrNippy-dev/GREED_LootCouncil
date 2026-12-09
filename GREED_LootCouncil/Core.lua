@@ -151,7 +151,7 @@ local function short(n) return n and Ambiguate(n,"none") end
 local function mine() return UnitName("player") end
 local function isMe(name) local u=raidUnit(name); return (u and UnitIsUnit(u,"player")) or short(name)==short(mine()) end
 local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
-local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18}}
+local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18},INVTYPE_THROWN={18},INVTYPE_RELIC={18},INVTYPE_BODY={4},INVTYPE_TABARD={19}}
 local function slotsFor(link)
  if not link then return end
  local id=tonumber(link:match("item:(%d+)"))
@@ -268,12 +268,22 @@ refresh=function()
    local first,second=value:match("^(.-) / (.+)$")
    local parts=first and {first,second} or {value}
    b.cols[3]:SetText("")
-   local width=b:GetWidth()-480
+   local width=math.max(40,b:GetWidth()-480)
+   local x=382
+   local gap=12
    for k,part in ipairs(b.gearParts) do
-    local v=parts[k]; part:ClearAllPoints(); part:SetPoint("TOPLEFT",b,"TOPLEFT",382+(k-1)*width/2,0)
-    part:SetWidth(#parts==2 and width/2 or width); part.text:SetWidth(part:GetWidth()-4)
+    local v=parts[k]
     local newLink=links(v)[1]; if part.link~=newLink and gearTip:GetOwner()==part then hideTips() end
-    part.link=newLink; part.text:SetText(v or ""); part:SetShown(v~=nil)
+    part.link=newLink; part.text:SetText(v or "")
+    part.text:SetWidth(0)
+    local natural=math.ceil(part.text:GetStringWidth())+6
+    local available=math.max(1,382+width-x)
+    local limit=(k==1 and #parts==2) and math.max(1,(width-gap)/2) or available
+    local actual=math.max(1,math.min(natural,limit,available))
+    part:ClearAllPoints(); part:SetPoint("TOPLEFT",b,"TOPLEFT",x,0)
+    part:SetWidth(actual); part.text:SetWidth(math.max(1,actual-4))
+    part:SetShown(v~=nil)
+    x=x+actual+gap
    end
     local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
   end
