@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: GREED Loot Council
+## Notes: Guild loot council for WoW Forever EU
+## Author: MrNippy & Beaf
+## Version: 0.1.0
+## SavedVariables: GREEDLootDB
+Core.lua
