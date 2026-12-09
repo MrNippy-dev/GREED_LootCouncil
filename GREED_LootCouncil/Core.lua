@@ -138,12 +138,15 @@ end)
 local headers={{"Character",12},{"Request",265},{"Equipped gear",390}}
 local headerLabels={}
 for i,h in ipairs(headers) do headerLabels[i]=label(body,h[1],h[2],-78); headerLabels[i]:SetTextColor(.79,.64,.39) end
+local function groupChannel()
+ if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
+end
 local function raidUnit(name)
  if not name then return end
  for i=1,GetNumGroupMembers() do
-  local u="raid"..i
+  local u=IsInRaid() and ("raid"..i) or (i==GetNumGroupMembers() and "player" or "party"..i)
   local n,realm=UnitFullName(u)
-  local roster=GetRaidRosterInfo(i)
+  local roster=IsInRaid() and GetRaidRosterInfo(i)
   if name==roster or name==n or (n and name==n.."-"..(realm or "")) or (n and Ambiguate(name,"none")==Ambiguate(n,"none")) then return u end
  end
 end
@@ -164,7 +167,7 @@ local ballots={}
 local liveCouncil={}
 local prefix="GREEDLC"
 local function send(payload)
- if C_ChatInfo and C_ChatInfo.SendAddonMessage and IsInRaid() and #payload<=240 then C_ChatInfo.SendAddonMessage(prefix,payload,"RAID") end
+ if C_ChatInfo and C_ChatInfo.SendAddonMessage and groupChannel() and #payload<=240 then C_ChatInfo.SendAddonMessage(prefix,payload,groupChannel()) end
 end
 local function short(n) return n and Ambiguate(n,"none") end
 local function mine() return UnitName("player") end
@@ -314,16 +317,17 @@ refresh=function()
 end
 local function announce()
  if active and not test then print("GREED: Finish the current item first."); return end
+ if not groupChannel() then print("GREED: Join a party or raid first."); return end
  if not leader() then print("GREED: Raid leader or assistant required."); return end
  local link=item:GetText()
  if not link:find("|Hitem:",1,true) then print("GREED: Paste an item link first."); return end
  responses={}; gear={}; votes={}; ballots={}; selected=nil; offset=0; sessionLink=link; incoming=link; host=mine(); sessionID=tostring(time()).."-"..tostring(math.random(1000,9999)); liveCouncil={}; for n in pairs(GREEDLootDB.council) do liveCouncil[short(n)]=true end; active=true; test=false; refresh()
  send("START\t"..sessionID.."\t"..link)
  for n in pairs(liveCouncil) do send("COUNCIL\t"..sessionID.."\t"..n) end
- SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
+ SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass",groupChannel())
 end
 controls[#controls+1]=button(body,"Announce",630,-6,110,announce)
-controls[#controls+1]=button(body,"End session",750,-6,110,function() if not isMaster() then return end; if not test and active and sessionID and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
+controls[#controls+1]=button(body,"End session",750,-6,110,function() if not isMaster() then return end; if not test and active and sessionID and isMe(host) then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
 button(body,"Previous",8,-425,85,function() offset=offset-8; refresh() end)
 button(body,"Next",98,-425,85,function() offset=offset+8; refresh() end)
 local function clearLoot()
@@ -333,15 +337,17 @@ local function clearLoot()
 end
 local function recordAward(custom)
  if not isMaster() then return end
- if not active or not selected or responses[selected]=="-" then return end
- if not test and (not leader() or short(host)~=mine()) then return end
+ if not active then print("GREED: No active loot session."); return end
+ if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
+ if not test and (not leader() or not isMe(host)) then print("GREED: Only the admin who started this roll can award it."); return end
  if not test then
+  if not groupChannel() or not sessionLink then print("GREED: Missing group or loot item."); return end
   GREEDLootDB.history=GREEDLootDB.history or {}
   table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time(),message=custom})
   local announcement="[GREED] Award recorded: "..sessionLink.." -> "..selected
   if custom and custom~="" then announcement=announcement.." - "..custom end
   if #announcement>255 then print("GREED: Winner message too long."); table.remove(GREEDLootDB.history); return end
-  SendChatMessage(announcement,"RAID")
+  SendChatMessage(announcement,groupChannel())
   send("END\t"..sessionID)
  end
  clearLoot()
@@ -364,15 +370,16 @@ button(awardDialog,"Confirm award",14,-115,150,confirmAward)
 button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
 awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
 awardDialog:Hide()
-controls[#controls+1]=button(body,"Award + message",670,-425,185,function()
+controls[#controls+1]=button(body,"Award + message",660,-425,195,function()
  if not isMaster() then return end
- if not active or not selected or responses[selected]=="-" then print("GREED: Select a candidate first."); return end
- if not test and (not leader() or short(host)~=mine()) then return end
+ if not active then print("GREED: No active loot session."); return end
+ if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
+ if not test and (not leader() or not isMe(host)) then print("GREED: Only the admin who started this roll can award it."); return end
  awardSession=sessionID; awardWinner=selected; awardStore=responses; awardTitle:SetText("Winner: "..selected.."\nAdd a custom raid announcement:"); awardInput:SetText("Congratulations!"); awardDialog:Show(); awardInput:SetFocus(); awardInput:HighlightText()
 end)
 controls[#controls+1]=button(body,"Clear",513,-425,90,function()
  if not isMaster() then return end
- if active and not test and short(host)==mine() and sessionID then send("END\t"..sessionID) end
+ if active and not test and isMe(host) and sessionID then send("END\t"..sessionID) end
  clearLoot()
 end)
 -- Fallback for bag implementations that do not call either link handler.
@@ -428,6 +435,8 @@ end)
 events:RegisterEvent("INSPECT_READY")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("CHAT_MSG_PARTY")
+events:RegisterEvent("CHAT_MSG_PARTY_LEADER")
 events:RegisterEvent("CHAT_MSG_RAID")
 events:RegisterEvent("CHAT_MSG_RAID_LEADER")
 events:RegisterEvent("CHAT_MSG_ADDON")
@@ -463,9 +472,9 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LOOT_METHOD_CHANGED" then
   permissions()
   if active and not test and not authorized(host) then clearLoot() end
-  if not IsInRaid() and not test then active=false; incoming=nil; sessionID=nil; refresh() end
+  if not IsInGroup() and not test and active then clearLoot() end
  elseif event=="CHAT_MSG_ADDON" then
-  if msg~=prefix or channel~="RAID" or type(sender)~="string" or type(author)~="string" then return end
+  if msg~=prefix or (channel~="RAID" and channel~="PARTY") or type(sender)~="string" or type(author)~="string" then return end
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
   if op=="ADMIN" and ownerName(author) then
    local action,n=data:match("^(%a+)\t(.+)$")
@@ -476,7 +485,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    end
    return
   end
-  if op=="START" and authorized(author) and short(author)~=mine() and data:find("|Hitem:",1,true) then
+  if op=="START" and authorized(author) and not isMe(author) and data:find("|Hitem:",1,true) then
    sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
   elseif id==sessionID and active and not test then
    if op=="VIEWGEAR" and authorized(author) and short(author)==short(host) then local n,g=data:match("^([^\t]+)\t(.*)$"); if n and responses[n] then gear[n]=g; refresh() end
@@ -491,7 +500,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    incoming=link; host=sender; sessionID=nil; ballots={}; liveCouncil={}
    if true then
     sessionLink=link; item:SetText(link); responses={}; gear={}; votes={}; selected=nil; offset=0; active=true; test=false; refresh()
-    if not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
+    if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
    end
   end
  elseif (active or incoming) and not test and request and type(sender)=="string" then
@@ -522,13 +531,13 @@ SlashCmdList.GREEDLOOT=function(msg)
   GREEDLootDB.quiet=not GREEDLootDB.quiet; print("GREED: automatic popup "..(GREEDLootDB.quiet and "disabled" or "enabled"))
  elseif cmd=="respond" then
   if incoming and IsInRaid() and (arg=="+" or arg=="++" or arg=="-" or arg=="OS") then
-   SendChatMessage(arg,"RAID")
-   if arg~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(incoming),"RAID") end
+   SendChatMessage(arg,groupChannel())
+   if arg~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(incoming),groupChannel()) end
   end
  elseif cmd=="history" then
   for _,entry in ipairs(GREEDLootDB.history or {}) do print(entry.time and date("%d/%m/%Y %H:%M",entry.time) or "Date unavailable",entry.item,entry.recipient,entry.response) end
  elseif cmd=="gear" then
-  if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),"RAID") end
+  if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),groupChannel()) end
  elseif cmd=="test" then
   active=true; test=true; incoming=nil; sessionID=nil; ballots={}; sessionLink=nil; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
   item:SetText("Example raid item")
@@ -573,7 +582,7 @@ f.extraButtons={
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
 }
 for i,name in ipairs({"Loot Council","History","Settings"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
-controls[#controls+1]=button(body,"Test session",613,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
+controls[#controls+1]=button(body,"Test session",410,-425,98,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
 local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
 footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,16)
