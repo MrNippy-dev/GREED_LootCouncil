@@ -17,13 +17,16 @@ local function label(parent, text, x,y, template)
 end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
 local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.74,.43)
-local adminNames={["nippy cleric"]=true,["singorn nugtusk"]=true}
+local adminNames={["nippy cleric"]=true,["singorn nugtusk"]=true,["nippy"]=true,["singorn"]=true}
 local function isAdminName(name)
  if type(name)~="string" then return false end
- return adminNames[name:match("^[^-]+"):lower()] == true
+ local base=name:match("^[^-]+")
+ return base and adminNames[base:lower():gsub("^%s+",""):gsub("%s+$","")] == true or false
 end
 local function isMaster()
- return isAdminName(UnitName("player"))
+ local name=UnitName("player")
+ local full=UnitFullName and UnitFullName("player")
+ return isAdminName(name) or isAdminName(full)
 end
 local controls={}
 local body=CreateFrame("Frame",nil,f)
