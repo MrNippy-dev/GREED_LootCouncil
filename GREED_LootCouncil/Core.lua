@@ -1,6 +1,6 @@
 local addon = ...
 local f = CreateFrame("Frame", "GREEDLootCouncilFrame", UIParent, "BackdropTemplate")
-f:SetSize(900, 610)
+f:SetSize(1140, 610)
 f:SetClampedToScreen(true)
 f:SetPoint("CENTER")
 f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
@@ -56,7 +56,7 @@ local grip
 local minimize=button(f,"_",824,-10,28,function()
  mini=not mini
  if mini then expandedHeight=f:GetHeight() end
- if f.SetResizeBounds then f:SetResizeBounds(900,mini and 65 or 610,1600,1100) elseif f.SetMinResize then f:SetMinResize(900,mini and 65 or 610) end
+ if f.SetResizeBounds then f:SetResizeBounds(1140,mini and 65 or 610,1600,1100) elseif f.SetMinResize then f:SetMinResize(1140,mini and 65 or 610) end
  f:SetHeight(mini and 65 or expandedHeight)
  if grip then grip:SetShown(not mini) end
  body:SetShown(not mini)
@@ -272,8 +272,8 @@ refresh=function()
     b.gearParts[k]=part
    end
    rows[i]=b
-   b:SetWidth(f:GetWidth()-40)
-   b.cols[3]:SetWidth(f:GetWidth()-530)
+   b:SetWidth(f:GetWidth()-270)
+   b.cols[3]:SetWidth(f:GetWidth()-760)
   end
   local name=names[i+offset]
   rows[i].candidate=name
@@ -370,7 +370,7 @@ button(awardDialog,"Confirm award",14,-115,150,confirmAward)
 button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
 awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
 awardDialog:Hide()
-controls[#controls+1]=button(body,"Award + message",660,-425,195,function()
+controls[#controls+1]=button(body,"Award + message",625,-425,195,function()
  if not isMaster() then return end
  if not active then print("GREED: No active loot session."); return end
  if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
@@ -467,7 +467,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   GREEDLootDB.council=GREEDLootDB.council or {}
   GREEDLootDB.admins=GREEDLootDB.admins or {}
   f:SetScale(GREEDLootDB.scale or 1)
-  f:SetSize(math.max(900,math.min(1600,tonumber(GREEDLootDB.width) or 900)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
+  f:SetSize(math.max(1140,math.min(1600,tonumber(GREEDLootDB.width) or 1140)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
  elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LOOT_METHOD_CHANGED" then
   permissions()
@@ -635,12 +635,12 @@ f.extraButtons={
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
 }
 for i,name in ipairs({"Loot Council","History","Settings"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
-controls[#controls+1]=button(body,"Test session",410,-425,98,function() SlashCmdList.GREEDLOOT("test") end)
+controls[#controls+1]=button(body,"Test session",320,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
 local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
 footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,16)
 f:SetResizable(true)
-if f.SetResizeBounds then f:SetResizeBounds(900,610,1600,1100) elseif f.SetMinResize then f:SetMinResize(900,610); if f.SetMaxResize then f:SetMaxResize(1600,1100) end end
+if f.SetResizeBounds then f:SetResizeBounds(1140,610,1600,1100) elseif f.SetMinResize then f:SetMinResize(1140,610); if f.SetMaxResize then f:SetMaxResize(1600,1100) end end
 grip=CreateFrame("Button",nil,f)
 grip:SetSize(24,24); grip:SetPoint("BOTTOMRIGHT",-3,3); grip:SetFrameLevel(f:GetFrameLevel()+10)
 for i=1,3 do
@@ -655,8 +655,8 @@ grip:SetScript("OnMouseUp",stopResize)
 grip:SetScript("OnHide",stopResize)
 f:SetScript("OnSizeChanged",function(_,w,h)
  if mini then return end
- comparison:SetWidth(w-50); info:SetWidth(w-60)
- for _,b in ipairs(rows) do b:SetWidth(w-40); b.cols[3]:SetWidth(w-530) end; refresh()
+ comparison:SetWidth(w-270); info:SetWidth(w-60)
+ for _,b in ipairs(rows) do b:SetWidth(w-270); b.cols[3]:SetWidth(w-760) end; refresh()
 end)
 f:Hide()
 
@@ -741,7 +741,16 @@ local function rollCard(parent,w,h)
  b:SetScript("OnHide",function(self) self.pinned=false; if gearTip:GetOwner()==self then hideTips() end end)
  b:Hide(); return b
 end
-local preview=rollCard(f,250,48); preview:SetPoint("TOPRIGHT",-86,-10)
+local preview=rollCard(body,210,235)
+preview:SetPoint("TOPRIGHT",body,"TOPRIGHT",-8,-78)
+preview.title:ClearAllPoints(); preview.title:SetPoint("TOP",0,-12)
+preview.name:ClearAllPoints(); preview.name:SetPoint("TOP",0,-38)
+preview.name:SetWidth(186); preview.name:SetJustifyH("CENTER"); preview.name:SetWordWrap(true)
+preview.pic:ClearAllPoints(); preview.pic:SetPoint("CENTER",0,-20); preview.pic:SetSize(100,100)
+local hint=label(preview,"Hover to inspect",0,0)
+hint:ClearAllPoints(); hint:SetPoint("BOTTOM",0,14); hint:SetTextColor(.65,.68,.73)
+preview:SetScript("OnEnter",function(self) showGearTip(self,self.link) end)
+preview:SetScript("OnLeave",function(self) if not self.pinned then gearTip:Hide() end end)
 local notice=rollCard(UIParent,260,52); notice:SetFrameStrata("HIGH"); launcher.notice=notice
 local lastRoll
 local function fillCard(b,link,title)
