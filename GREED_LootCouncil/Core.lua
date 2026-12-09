@@ -181,7 +181,6 @@ local function duplicate(name)
  for _,link in ipairs(links(gear[name])) do if link:match("item:(%d+)")==id then return true end end
  return false
 end
-local queueLabel=label(body,"Queue: 0",12,-397)
 local function hideTips() if GameTooltip then GameTooltip:Hide() end end
 f:HookScript("OnHide",hideTips)
 local lastCaptured,lastCaptureTime
@@ -211,22 +210,19 @@ refresh=function()
    b.cols={}
    for j,x in ipairs({32,257,382,762}) do local t=label(b,"",x,-6); t:SetWidth(({215,115,370,90})[j]); t:SetJustifyH("LEFT"); t:SetWordWrap(false); b.cols[j]=t end
    b.classIcon=b:CreateTexture(nil,"ARTWORK"); b.classIcon:SetSize(20,20); b.classIcon:SetPoint("LEFT",6,0)
-   b.gearHover=CreateFrame("Button",nil,b)
-   b.gearHover:SetPoint("TOPLEFT",b.cols[3],"TOPLEFT",0,4)
-   b.gearHover:SetPoint("BOTTOMRIGHT",b.cols[3],"BOTTOMRIGHT",0,-4)
-   b.gearHover:SetScript("OnEnter",function(self)
-    self.tipIndex=1; local all=links(gear[b.candidate]); if #all==0 then return end
-    GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:SetHyperlink(all[1]); GameTooltip:Show()
-   end)
-   b.gearHover:SetScript("OnLeave",hideTips)
-   b.gearHover:SetScript("OnHide",hideTips)
-   b.gearHover:SetScript("OnClick",function() selected=b.candidate; refresh() end)
-   b.gearHover:SetScript("OnMouseWheel",function(self,delta)
-    local all=links(gear[b.candidate]); if #all<2 then return end
-    self.tipIndex=((self.tipIndex or 1)-1+(delta>0 and -1 or 1))%#all+1
-    GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:SetHyperlink(all[self.tipIndex]); GameTooltip:Show()
-   end)
-   b.gearHover:EnableMouseWheel(true)
+   b.gearParts={}
+   for k=1,2 do
+    local part=CreateFrame("Button",nil,b)
+    part:SetHeight(28); part:SetFrameLevel(b:GetFrameLevel()+5); part:EnableMouse(true)
+    part.text=label(part,"",0,-5); part.text:SetJustifyH("LEFT"); part.text:SetWordWrap(false)
+    part:SetScript("OnEnter",function(self)
+     if not self.link then return end
+     GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show()
+    end)
+    part:SetScript("OnLeave",hideTips); part:SetScript("OnHide",hideTips)
+    part:SetScript("OnClick",function() selected=b.candidate; refresh() end)
+    b.gearParts[k]=part
+   end
    rows[i]=b
    b:SetWidth(f:GetWidth()-40)
    b.cols[3]:SetWidth(f:GetWidth()-530)
@@ -244,10 +240,19 @@ refresh=function()
    if coords then b.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"); b.classIcon:SetTexCoord(unpack(coords)); b.classIcon:Show() else b.classIcon:Hide() end
    local req=responses[name]; b.cols[2]:SetText(req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)
    if req=="++" then b.cols[2]:SetTextColor(.48,.86,.61) elseif req=="+" then b.cols[2]:SetTextColor(.9,.7,.36) else b.cols[2]:SetTextColor(.65,.68,.73) end
-   b.cols[3]:SetText((gear[name] or "Unavailable")..(duplicate(name) and " |cffffaa44[Already equipped]|r" or "")); local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
+   local value=gear[name] or "Unavailable"
+   local first,second=value:match("^(.-) / (.+)$")
+   local parts=first and {first,second} or {value}
+   b.cols[3]:SetText("")
+   local width=b:GetWidth()-480
+   for k,part in ipairs(b.gearParts) do
+    local v=parts[k]; part:ClearAllPoints(); part:SetPoint("TOPLEFT",b,"TOPLEFT",382+(k-1)*width/2,0)
+    part:SetWidth(#parts==2 and width/2 or width); part.text:SetWidth(part:GetWidth()-4)
+    part.link=links(v)[1]; part.text:SetText(v or ""); part:SetShown(v~=nil)
+   end
+    local count=0; for _,candidate in pairs(ballots) do if candidate==short(name) then count=count+1 end end; b.cols[4]:SetText(test and (votes[name] and "1" or "-") or tostring(count))
   end
  end
- queueLabel:SetText("Queued loot: "..#lootQueue..(lootQueue[1] and ("  Next: "..lootQueue[1]) or ""))
  comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..(sessionLink or item:GetText())..(duplicate(selected) and "\nAlready equipped" or "")) or "Select a candidate to compare equipment")
  local texture=lootIcon(item:GetText()); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
  status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses")
@@ -263,7 +268,6 @@ local function announce()
  SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass","RAID")
 end
 button(body,"Announce",630,-6,110,announce)
-button(body,"Next loot",720,-358,140,function() if active then print("GREED: Finish current item first."); return end; if #lootQueue>0 then insertLootLink(table.remove(lootQueue,1)); refresh() end end)
 button(body,"End session",750,-6,110,function() if not test and active and sessionID and short(host)==mine() then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
 button(body,"Previous",8,-425,85,function() offset=offset-8; refresh() end)
 button(body,"Next",98,-425,85,function() offset=offset+8; refresh() end)
@@ -271,7 +275,7 @@ button(body,"Vote",188,-425,110,function() if active and selected and responses[
 local function clearLoot()
  active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
  responses={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
- item:SetText(""); hideTips(); refresh()
+ item:SetText(""); if #lootQueue>0 then insertLootLink(table.remove(lootQueue,1)) end; hideTips(); refresh()
 end
 local function recordAward(custom)
  if not active or not selected or responses[selected]=="-" then return end
@@ -341,7 +345,8 @@ local nextInspect=0
 local function finishInspect(value)
  local q=pending; pending=nil; nextInspect=GetTime()+2
  if q and q.store==gear and active and not test and responses[q.name]~="-" then
-  if not (gear[q.name] and gear[q.name]:find("|Hitem:",1,true)) then gear[q.name]=value end
+  if not (gear[q.name] and gear[q.name]:find("|Hitem:",1,true)) or (q.retried and value:find("|Hitem:",1,true) and not value:find("Not returned",1,true)) then gear[q.name]=value end
+  if value:find("Not returned",1,true) and not q.retried then q.retried=true; queue[#queue+1]=q end
   refresh()
  end
 end
@@ -350,13 +355,13 @@ events:SetScript("OnUpdate",function()
  if #queue==0 or GetTime()<nextInspect or InCombatLockdown() or (InspectFrame and InspectFrame:IsShown()) then return end
  local q=table.remove(queue,1)
  if not active or test or q.store~=gear or responses[q.name]=="-" then return end
- if gear[q.name] and gear[q.name]:find("|Hitem:",1,true) then return end
+ if gear[q.name] and gear[q.name]:find("|Hitem:",1,true) and not (q.retried and gear[q.name]:find("Not returned",1,true)) then return end
  local u=raidUnit(q.name)
  if not u or not UnitExists(u) then gear[q.name]="Player not found"; refresh(); return end
  if not CanInspect or not NotifyInspect then gear[q.name]="Inspect unavailable"; refresh(); return end
  local canOK,can=pcall(CanInspect,u)
  if not canOK or not can then gear[q.name]="Client denied inspect"; refresh(); return end
- q.guid=UnitGUID(u); q.deadline=GetTime()+5; pending=q; gear[q.name]="Inspecting..."; refresh()
+ q.guid=UnitGUID(u); q.deadline=GetTime()+5; pending=q; if not q.retried then gear[q.name]="Inspecting..." end; refresh()
  local ok=pcall(NotifyInspect,u); if not ok then finishInspect("Inspect request failed") end
 end)
 events:RegisterEvent("INSPECT_READY")
@@ -505,7 +510,7 @@ f:SetScript("OnSizeChanged",function(_,w,h)
  if mini then return end
  comparison:SetWidth(w-50); info:SetWidth(w-60)
  headerLabels[4]:ClearAllPoints(); headerLabels[4]:SetPoint("TOPRIGHT",-90,-78)
- for _,b in ipairs(rows) do b:SetWidth(w-40); b.cols[3]:SetWidth(w-530) end
+ for _,b in ipairs(rows) do b:SetWidth(w-40); b.cols[3]:SetWidth(w-530) end; refresh()
 end)
 headerLabels[4]:ClearAllPoints(); headerLabels[4]:SetPoint("TOPRIGHT",-90,-78)
 f:Hide()
