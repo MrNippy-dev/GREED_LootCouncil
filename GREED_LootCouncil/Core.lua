@@ -84,6 +84,17 @@ button(body,"Record award",303,-328,120,function()
  end
  active=false; refresh()
 end)
+local function authorized(sender)
+ for i=1,GetNumGroupMembers() do
+  local unit="raid"..i
+  local name,realm=UnitFullName(unit)
+  if name and (sender==name or sender==name.."-"..(realm or "")) then
+   return UnitIsGroupLeader(unit) or UnitIsGroupAssistant(unit)
+  end
+ end
+ return false
+end
+local incoming
 local events=CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("CHAT_MSG_RAID")
@@ -93,6 +104,15 @@ events:SetScript("OnEvent",function(_,event,msg,sender)
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
   GREEDLootDB.council=GREEDLootDB.council or {}
+ elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) then
+  local link=msg:match("(|c%x+|Hitem:.-|h.-|h|r)")
+  if link and msg:find("++ BiS",1,true) then
+   incoming=link
+   if GREEDLootDB.council[UnitName("player")] or GREEDLootDB.council[Ambiguate(UnitName("player"),"none")] then
+    sessionLink=link; item:SetText(link); responses={}; gear={}; votes={}; selected=nil; offset=0; active=true; test=false; refresh()
+    if not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
+   end
+  end
  elseif active and not test and (msg=="+" or msg=="++" or msg=="-" or msg=="OS") and type(sender)=="string" then
   responses[sender]=msg; if Ambiguate(sender,"none")==UnitName("player") then gear[sender]=equipped(sessionLink) end; refresh()
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and msg:sub(1,13)=="[GREED GEAR] " then
@@ -102,10 +122,17 @@ end)
 SLASH_GREEDLOOT1="/greed"
 SlashCmdList.GREEDLOOT=function(msg)
  local cmd,arg=msg:match("^(%S*)%s*(.-)$")
- if cmd=="history" then
+ if cmd=="quiet" then
+  GREEDLootDB.quiet=not GREEDLootDB.quiet; print("GREED: automatic popup "..(GREEDLootDB.quiet and "disabled" or "enabled"))
+ elseif cmd=="respond" then
+  if incoming and IsInRaid() and (arg=="+" or arg=="++" or arg=="-" or arg=="OS") then
+   SendChatMessage(arg,"RAID")
+   if arg~="-" then SendChatMessage("[GREED GEAR] "..equipped(incoming),"RAID") end
+  end
+ elseif cmd=="history" then
   for _,entry in ipairs(GREEDLootDB.history or {}) do print(entry.item,entry.recipient,entry.response) end
  elseif cmd=="gear" then
-  if IsInRaid() and arg~="" then SendChatMessage("[GREED GEAR] "..equipped(arg),"RAID") end
+  if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),"RAID") end
  elseif cmd=="test" then
   active=true; test=true; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
   item:SetText("Example raid item")
