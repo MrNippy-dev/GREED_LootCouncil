@@ -50,6 +50,39 @@ local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint
 local itemHover=CreateFrame("Button",nil,body); itemHover:SetAllPoints(icon)
 itemHover:SetScript("OnEnter",function(self) local link=item:GetText(); if link:find("|Hitem:",1,true) then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
 itemHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
+local function insertLootLink(link)
+ if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
+ item:SetText(link)
+ icon:SetTexture(GetItemIcon and GetItemIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
+ item:ClearFocus()
+ return true
+end
+item:SetScript("OnReceiveDrag",function()
+ local kind,id,link=GetCursorInfo()
+ if kind=="item" and insertLootLink(link or select(2,GetItemInfo(id))) then ClearCursor() end
+end)
+itemHover:RegisterForClicks("LeftButtonUp")
+itemHover:SetScript("OnReceiveDrag",function()
+ local kind,id,link=GetCursorInfo()
+ if kind=="item" and insertLootLink(link or select(2,GetItemInfo(id))) then ClearCursor() end
+end)
+itemHover:SetScript("OnClick",function()
+ local kind,id,link=GetCursorInfo()
+ if kind=="item" and insertLootLink(link or select(2,GetItemInfo(id))) then ClearCursor() else item:SetFocus() end
+end)
+if ChatEdit_InsertLink then
+ local original=ChatEdit_InsertLink
+ ChatEdit_InsertLink=function(link,...)
+  if f:IsShown() and body:IsShown() and item:HasFocus() and insertLootLink(link) then return true end
+  return original(link,...)
+ end
+end
+item:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+item:SetScript("OnEnterPressed",function(self) insertLootLink(self:GetText()); self:ClearFocus() end)
+item:SetScript("OnTextChanged",function(self)
+ local link=self:GetText()
+ if link:find("|Hitem:",1,true) and GetItemIcon then icon:SetTexture(GetItemIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark") end
+end)
 local headers={{"Character",12},{"Request",265},{"Equipped gear",390},{"Vote",770}}
 for _,h in ipairs(headers) do label(body,h[1],h[2],-78):SetTextColor(.79,.64,.39) end
 local function classFor(name)
