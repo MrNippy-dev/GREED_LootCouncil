@@ -43,41 +43,125 @@ local empty=label(f,"No encounter data yet",0,0); empty:ClearAllPoints(); empty:
 local footer=label(f,"Developed by Mr Nippy",16,-493); footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,14); footer:SetTextColor(.55,.56,.59)
 local header=label(f,"PLAYER",24,-153); header:SetTextColor(.72,.65,.49)
 local metric=label(f,"TOTAL  /  PER SECOND",480,-153); metric:ClearAllPoints(); metric:SetPoint("TOPRIGHT",-32,-153); metric:SetTextColor(.72,.65,.49)
+
+local function plain(v) return not (issecretvalue and issecretvalue(v)) end
+local function field(t,k) if plain(t) and type(t)=="table" then local v=t[k]; if plain(v) then return v end end end
+local function number(t,k) local v=field(t,k); if type(v)=="number" then return v end end
+local function allowed() return not InCombatLockdown() and not UnitAffectingCombat("player") and C_DamageMeter end
+local sessions={}
+local function refreshNative()
+ if not allowed() then current=nil; return end
+ local ok,list=pcall(C_DamageMeter.GetAvailableCombatSessions)
+ if not ok or not plain(list) or type(list)~="table" then current=nil; return end
+ sessions={}
+ for _,v in ipairs(list) do local id=number(v,"sessionID"); if id then sessions[#sessions+1]={id=id,name=field(v,"name") or ("Session "..id)} end end
+ local item=sessions[#sessions-selected]
+ if not item then current=nil; return end
+ local e={name=item.name,result="Blizzard session",duration=1,players={},native=true,id=item.id}
+ for _,kind in ipairs({"damage","healing"}) do
+  local ok,session=pcall(C_DamageMeter.GetCombatSessionFromID,item.id,kind=="damage" and 0 or 2)
+  local sources=ok and field(session,"combatSources")
+  if type(sources)=="table" then
+   e.duration=math.max(e.duration,number(session,"durationSeconds") or 1)
+   for _,v in ipairs(sources) do
+    local name=field(v,"name"); local amount=number(v,"totalAmount"); local guid=field(v,"sourceGUID"); local creature=number(v,"sourceCreatureID")
+    if type(name)=="string" and amount and (type(guid)=="string" or creature) then
+     local key=guid or ("creature:"..creature)
+     local row=e.players[key] or {name=name,class=field(v,"classFilename"),guid=guid,creature=creature,damage=0,healing=0,rates={}}
+     row[kind]=amount; row.rates[kind]=number(v,"amountPerSecond"); e.players[key]=row
+    end
+   end
+  end
+ end
+ current=e
+end
+local function spells(e,v,kind)
+ local out={}
+ if not e or not v then return out end
+ if not e.native then
+  local names=kind=="healing" and {"Flash Heal","Greater Heal","Renew"} or {"Primary ability","Secondary ability","Melee / periodic"}
+  for i,p in ipairs({.55,.30,.15}) do out[i]={name=names[i],amount=v[kind]*p} end
+  return out
+ end
+ if not allowed() then return out end
+ local ok,src=pcall(C_DamageMeter.GetCombatSessionSourceFromID,e.id,kind=="damage" and 0 or 2,v.guid,v.creature)
+ local list=ok and field(src,"combatSpells")
+ if type(list)~="table" then return out end
+ for _,sp in ipairs(list) do
+  local id=number(sp,"spellID"); local amount=number(sp,"totalAmount")
+  if id and amount then
+   local info=C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
+   out[#out+1]={name=field(info,"name") or ("Spell "..id),icon=number(info,"iconID"),amount=amount,rate=number(sp,"amountPerSecond")}
+  end
+ end
+ table.sort(out,function(a,b) return a.amount>b.amount end)
+ return out
+end
+
+local detail=CreateFrame("Frame","GREEDRaidSpellDetails",UIParent,"BackdropTemplate")
+detail:SetSize(480,420); detail:SetPoint("CENTER"); detail:SetFrameStrata("DIALOG"); detail:EnableMouse(true); detail:SetClampedToScreen(true)
+detail:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); detail:SetBackdropColor(.08,.09,.11,1); detail:SetBackdropBorderColor(.79,.64,.39,1)
+local detailTitle=label(detail,"",16,-16)
+local close=CreateFrame("Button",nil,detail,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT")
+local ds=CreateFrame("ScrollFrame",nil,detail,"UIPanelScrollFrameTemplate"); ds:SetPoint("TOPLEFT",16,-48); ds:SetPoint("BOTTOMRIGHT",-30,16)
+local dc=CreateFrame("Frame",nil,ds); dc:SetSize(430,1); ds:SetScrollChild(dc)
+local detailRows={}
+detail:Hide(); if UISpecialFrames then table.insert(UISpecialFrames,"GREEDRaidSpellDetails") end
+local function showSpells(r,expanded)
+ if not r.entry then return end
+ local v,e,k=r.entry,r.encounter,r.kind
+ local list=spells(e,v,k)
+ if expanded then
+  detailTitle:SetText(v.name.." - "..k)
+  for _,line in ipairs(detailRows) do line:Hide() end
+  for i,sp in ipairs(list) do
+   local line=detailRows[i]; if not line then line=label(dc,"",0,-(i-1)*24); detailRows[i]=line end
+   line:SetText(string.format("%s%s  |  %.0f  |  %.1f%%",sp.icon and ("|T"..sp.icon..":16|t ") or "",sp.name,sp.amount,100*sp.amount/math.max(1,v[k]))); line:Show()
+  end
+  if #list==0 then local line=detailRows[1] or label(dc,"",0,0); detailRows[1]=line; line:SetText("Spell data unavailable"); line:Show() end
+  dc:SetHeight(math.max(24,#list*24)); detail:Show()
+ else
+  GameTooltip:SetOwner(r,"ANCHOR_RIGHT"); GameTooltip:AddLine(v.name,.92,.78,.52)
+  for i=1,math.min(10,#list) do local sp=list[i]; GameTooltip:AddDoubleLine((sp.icon and ("|T"..sp.icon..":16|t ") or "")..sp.name,string.format("%.0f (%.1f%%)",sp.amount,100*sp.amount/math.max(1,v[k])),1,1,1,.92,.78,.52) end
+  if #list==0 then GameTooltip:AddLine("Spell data unavailable",.7,.7,.7) end
+  GameTooltip:AddLine("Click for full breakdown",.7,.7,.7); GameTooltip:Show()
+ end
+end
 local function render()
- local hist=history(); local e=demo or (selected==0 and current or hist[selected])
- if not e then encounter:SetText("No active encounter"); summary:SetText("Live tracking unavailable - use Blizzard Damage Meter."); else
+ local e=demo or current
+ if not e then encounter:SetText("No active encounter"); summary:SetText("Native meter data available outside combat only."); else
  encounter:SetText(e.name.." - "..(e.result or "In progress"))
  local duration=math.max(1,e.duration or (GetTime()-e.started))
  local d,h=0,0; for _,v in pairs(e.players) do d=d+v.damage; h=h+v.healing end
  summary:SetText(string.format("%ds    Damage: %s    Healing: %s",duration,d,h))
  end
  if damageTab then damageTab.paint(false); healingTab.paint(false) end
- if demoButton then demoButton:SetShown(not current); end
+ if demoButton then demoButton:SetShown(true); end
  local data={}; if e then for _,v in pairs(e.players) do if v[mode]>0 then data[#data+1]=v end end end
  table.sort(data,function(a,b) return a[mode]>b[mode] end)
- for _,r in ipairs(rows) do r:Hide() end
+ for _,r in ipairs(rows) do r:Hide(); r.entry=nil end
  for i,v in ipairs(data) do
   local r=rows[i]
   if not r then
    r=CreateFrame("StatusBar",nil,content); r:SetSize(content:GetWidth(),26); r:SetPoint("TOPLEFT",0,-(i-1)*29); r:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
    r.bg=r:CreateTexture(nil,"BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(.13,.14,.17,1)
    r.name=label(r,"",8,-6); r.name:SetTextColor(1,1,1)
-   r.value=r:CreateFontString(nil,"OVERLAY","GameFontHighlight"); r.value:SetPoint("RIGHT",-8,0); rows[i]=r
+   r.value=r:CreateFontString(nil,"OVERLAY","GameFontHighlight"); r.value:SetPoint("RIGHT",-8,0); rows[i]=r; r:EnableMouse(true); r:SetScript("OnEnter",function(self) showSpells(self,false) end); r:SetScript("OnLeave",function() GameTooltip:Hide() end); r:SetScript("OnMouseUp",function(self,key) if key=="LeftButton" then showSpells(self,true) end end)
   end
-  r:SetWidth(content:GetWidth()); local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[v.class]; r:SetStatusBarColor(c and c.r or .79,c and c.g or .64,c and c.b or .39,.65)
+  r.entry=v; r.encounter=e; r.kind=mode; r:SetWidth(content:GetWidth()); local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[v.class]; r:SetStatusBarColor(c and c.r or .79,c and c.g or .64,c and c.b or .39,.65)
   r:SetMinMaxValues(0,data[1][mode]); r:SetValue(v[mode]); r.name:SetText(i..". "..v.name)
-  r.value:SetText(string.format("%d   |   %.1f /s",v[mode],v[mode]/math.max(1,e.duration or GetTime()-e.started))); r:Show()
+  r.value:SetText(string.format("%d   |   %.1f /s",v[mode],(v.rates and v.rates[mode]) or v[mode]/math.max(1,e.duration or GetTime()-e.started))); r:Show()
  end
  content:SetHeight(math.max(1,#data*29)); empty:SetShown(#data==0); empty:SetText(e and "No recorded activity for this category" or "No encounter data yet"); if scroll.ScrollBar then scroll.ScrollBar:SetShown(#data*29>scroll:GetHeight()) end
 end
-button("Older",16,-70,90,function() local h=history(); demo=nil; if selected==0 then selected=#h else selected=math.max(1,selected-1) end; render() end)
-button("Newer / Live",550,-70,110,function() demo=nil; if selected>0 then selected=selected+1; if selected>#history() then selected=0 end end; render() end)
+button("Older",16,-70,90,function() demo=nil; selected=math.min(math.max(0,#sessions-1),selected+1); refreshNative(); render() end)
+button("Newer / Live",550,-70,110,function() demo=nil; selected=math.max(0,selected-1); refreshNative(); render() end)
 damageTab=button("Damage done",16,-120,145,function() mode="damage"; render() end)
 healingTab=button("Healing done",168,-120,145,function() mode="healing"; render() end)
 damageTab.mode="damage"; healingTab.mode="healing"
 demoButton=button("Simulate Raid",480,-120,180,function()
  if demo then demo=nil; render(); return end
- if current then return end
+ if InCombatLockdown() then return end
  demo={name="TEST - Magmadar",started=GetTime(),players={}}
  local classes={"WARRIOR","ROGUE","MAGE","HUNTER","WARLOCK","PRIEST","SHAMAN","DRUID","PALADIN"}
  for i=1,40 do
@@ -87,7 +171,7 @@ demoButton=button("Simulate Raid",480,-120,180,function()
  end
  render()
 end)
-f:SetScript("OnShow",function() render() end)
+f:SetScript("OnShow",function() refreshNative(); render() end)
 f:Hide()
 function GREEDRaidStatsToggle() f:SetShown(not f:IsShown()) end
 local function finish(result)
@@ -103,5 +187,6 @@ local gt=grip:CreateTexture(nil,"ARTWORK"); gt:SetAllPoints(); gt:SetTexture("In
 grip:SetScript("OnMouseDown",function(_,key) if key=="LeftButton" then f:StartSizing("BOTTOMRIGHT") end end)
 grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing() end)
 f:SetScript("OnSizeChanged",function(self,w,h) content:SetWidth(math.max(1,w-60)); render() end)
+local guard=CreateFrame("Frame"); guard:RegisterEvent("PLAYER_REGEN_DISABLED"); guard:SetScript("OnEvent",function() current=nil; demo=nil; detail:Hide(); GameTooltip:Hide(); if f:IsShown() then render() end end)
 local elapsed=0
-f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=.25 then elapsed=0; if demo and not demo.duration then local seconds=math.min(20,GetTime()-demo.started); for _,v in pairs(demo.players) do v.damage=math.floor(v.dps*seconds); v.healing=math.floor(v.hps*seconds) end; if seconds>=20 then demo.duration=20; demo.result="Simulated kill" end end; render() end end)
+f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=.25 then elapsed=0; if not demo then refreshNative() end; if demo and not demo.duration then local seconds=math.min(20,GetTime()-demo.started); for _,v in pairs(demo.players) do v.damage=math.floor(v.dps*seconds); v.healing=math.floor(v.hps*seconds) end; if seconds>=20 then demo.duration=20; demo.result="Simulated kill" end end; render() end end)
