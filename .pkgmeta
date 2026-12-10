@@ -1,0 +1,5 @@
+package-as: GREED_LootCouncil
+ignore:
+  - GREED_LootCouncil
+  - .github
+  - README.md
