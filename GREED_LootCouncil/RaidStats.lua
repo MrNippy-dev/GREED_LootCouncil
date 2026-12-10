@@ -124,7 +124,7 @@ local function showSpells(r,expanded)
 end
 local function render()
  local e=current
- if not e then encounter:SetText("No active encounter"); summary:SetText("Native meter data available outside combat only."); else
+ if not e then encounter:SetText("No active encounter"); summary:SetText("Select a recorded encounter after combat."); else
  encounter:SetText(e.name.." - "..(e.result or "In progress"))
  local duration=math.max(1,e.duration or (GetTime()-e.started))
  local d,h=0,0; for _,v in pairs(e.players) do d=d+v.damage; h=h+v.healing end
