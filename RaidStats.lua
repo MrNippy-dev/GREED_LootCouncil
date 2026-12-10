@@ -22,20 +22,30 @@ if UISpecialFrames then table.insert(UISpecialFrames,"GREEDRaidStatisticsFrame")
 local function label(parent,txt,x,y)
  local t=parent:CreateFontString(nil,"OVERLAY","GameFontNormal"); t:SetPoint("TOPLEFT",x,y); t:SetText(txt); return t
 end
+local function greedScrollTheme(frame)
+ local bar=frame.ScrollBar or (frame.GetName and frame:GetName() and _G[frame:GetName().."ScrollBar"])
+ if not bar then return end
+ local thumb=bar.GetThumbTexture and bar:GetThumbTexture()
+ if thumb then thumb:SetColorTexture(.79,.64,.39,.85) end
+ for _,key in ipairs({"ScrollUpButton","ScrollDownButton","Back","Forward"}) do
+  local b=bar[key]
+  if b and b.GetNormalTexture then local tex=b:GetNormalTexture(); if tex then tex:SetVertexColor(.79,.64,.39) end end
+ end
+end
 local function button(txt,x,y,w,fn)
- local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(w,28); b:SetPoint("TOPLEFT",x,y)
+ local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(w,30); b:SetPoint("TOPLEFT",x,y)
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
- local function paint(hover) local active=b.mode and b.mode==mode; b:SetBackdropColor(active and .23 or .12,active and .19 or .13,active and .12 or .16,1); b:SetBackdropBorderColor(.79,.64,.39,(hover or active) and 1 or .45) end
- local text=b:CreateFontString(nil,"OVERLAY","GameFontNormal"); b.caption=text; text:SetPoint("CENTER"); text:SetText(txt); text:SetTextColor(.92,.78,.52)
+ local function paint(hover) local active=b.mode and b.mode==mode; b:SetBackdropColor(active and .25 or .13,active and .21 or .14,active and .14 or .17,1); b:SetBackdropBorderColor((hover or active) and .82 or .40,(hover or active) and .65 or .34,(hover or active) and .36 or .24,1) end
+ local text=b:CreateFontString(nil,"OVERLAY","GameFontHighlight"); b.caption=text; text:SetPoint("CENTER"); text:SetText(txt); text:SetTextColor(.92,.78,.52)
  b.paint=paint; b:SetScript("OnEnter",function() paint(true) end); b:SetScript("OnLeave",function() paint(false) end); b:SetScript("OnClick",fn); paint(false); return b
 end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
-local title=label(f,"Raid Statistics",16,-32); local font=title:GetFont(); if font then title:SetFont(font,22,"OUTLINE"); title:SetTextColor(.92,.78,.52) end
+local title=label(f,"Raid Statistics",16,-34); local font=title:GetFont(); if font then title:SetFont(font,22,"OUTLINE"); title:SetTextColor(.92,.78,.52) end
 local exitButton=button("X",638,-12,30,function() f:Hide() end); exitButton:ClearAllPoints(); exitButton:SetPoint("TOPRIGHT",-12,-12)
-local summary=label(f,"",16,-102)
+local summary=label(f,"",16,-104); summary:SetTextColor(.92,.78,.52)
 local encounter=label(f,"",16,-76); encounter:Hide()
 local picker, menu
-local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",16,-180); scroll:SetPoint("BOTTOMRIGHT",-32,45)
+local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate"); greedScrollTheme(scroll); scroll:SetPoint("TOPLEFT",16,-180); scroll:SetPoint("BOTTOMRIGHT",-32,45)
 local content=CreateFrame("Frame",nil,scroll); content:SetSize(620,1); scroll:SetScrollChild(content)
 local rows={}
 local damageTab,healingTab
@@ -109,7 +119,7 @@ detail:SetSize(480,420); detail:SetPoint("CENTER"); detail:SetFrameStrata("DIALO
 detail:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); detail:SetBackdropColor(.08,.09,.11,1); detail:SetBackdropBorderColor(.79,.64,.39,1)
 local detailTitle=label(detail,"",16,-16)
 local close=CreateFrame("Button",nil,detail,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT")
-local ds=CreateFrame("ScrollFrame",nil,detail,"UIPanelScrollFrameTemplate"); ds:SetPoint("TOPLEFT",16,-48); ds:SetPoint("BOTTOMRIGHT",-30,16)
+local ds=CreateFrame("ScrollFrame",nil,detail,"UIPanelScrollFrameTemplate"); greedScrollTheme(ds); ds:SetPoint("TOPLEFT",16,-48); ds:SetPoint("BOTTOMRIGHT",-30,16)
 local dc=CreateFrame("Frame",nil,ds); dc:SetSize(430,1); ds:SetScrollChild(dc)
 local detailRows={}
 detail:Hide(); if UISpecialFrames then table.insert(UISpecialFrames,"GREEDRaidSpellDetails") end
@@ -161,7 +171,7 @@ local function render()
  content:SetHeight(math.max(1,#data*29)); empty:SetShown(#data==0); empty:SetText(e and "No recorded activity for this category" or "No encounter data yet"); if scroll.ScrollBar then scroll.ScrollBar:SetShown(#data*29>scroll:GetHeight()) end
 end
 menu=CreateFrame("Frame",nil,f,"BackdropTemplate"); menu:SetPoint("TOPLEFT",16,-98); menu:SetSize(440,250); menu:SetFrameStrata("TOOLTIP"); menu:EnableMouse(true); menu:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); menu:SetBackdropColor(.08,.09,.11,1); menu:SetBackdropBorderColor(.79,.64,.39,1); menu:Hide()
-local ms=CreateFrame("ScrollFrame",nil,menu,"UIPanelScrollFrameTemplate"); ms:SetPoint("TOPLEFT",6,-6); ms:SetPoint("BOTTOMRIGHT",-28,6)
+local ms=CreateFrame("ScrollFrame",nil,menu,"UIPanelScrollFrameTemplate"); greedScrollTheme(ms); ms:SetPoint("TOPLEFT",6,-6); ms:SetPoint("BOTTOMRIGHT",-28,6)
 local mc=CreateFrame("Frame",nil,ms); mc:SetSize(400,1); ms:SetScrollChild(mc)
 local choices={}
 picker=button("Select encounter",16,-70,440,function()
@@ -192,9 +202,9 @@ end
 f:SetResizable(true)
 if f.SetResizeBounds then f:SetResizeBounds(680,360,1200,900) else f:SetMinResize(680,360); f:SetMaxResize(1200,900) end
 local grip=CreateFrame("Button",nil,f); grip:SetSize(22,22); grip:SetPoint("BOTTOMRIGHT",-3,3)
-local gt=grip:CreateTexture(nil,"ARTWORK"); gt:SetAllPoints(); gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+for i=1,3 do local gt=grip:CreateTexture(nil,"OVERLAY"); gt:SetColorTexture(.79,.64,.39,.85); gt:SetSize(5+i*4,2); gt:SetPoint("BOTTOMRIGHT",-3,3+(3-i)*5) end
 grip:SetScript("OnMouseDown",function(_,key) if key=="LeftButton" then f:StartSizing("BOTTOMRIGHT") end end)
-grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing() end)
+grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing() end); grip:SetScript("OnHide",function() f:StopMovingOrSizing() end)
 f:SetScript("OnSizeChanged",function(self,w,h) content:SetWidth(math.max(1,w-60)); render() end)
 local guard=CreateFrame("Frame"); guard:RegisterEvent("PLAYER_REGEN_DISABLED"); guard:SetScript("OnEvent",function() current=nil; menu:Hide(); detail:Hide(); GameTooltip:Hide(); if f:IsShown() then render() end end)
 local elapsed=0

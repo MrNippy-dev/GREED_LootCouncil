@@ -9,8 +9,8 @@ f:SetSize(1140, 610)
 f:SetClampedToScreen(true)
 f:SetPoint("CENTER")
 f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-f:SetBackdropColor(.067,.071,.08,.98)
-f:SetBackdropBorderColor(.65,.49,.25,1)
+f:SetBackdropColor(.08,.09,.11,1)
+f:SetBackdropBorderColor(.79,.64,.39,1)
 f:SetMovable(true)
 f:EnableMouse(true)
 f:RegisterForDrag("LeftButton")
@@ -21,7 +21,7 @@ local function label(parent, text, x,y, template)
  s:SetPoint("TOPLEFT",x,y); s:SetText(text); s:SetTextColor(.86,.88,.92); local font,sz,flags=s:GetFont(); if font then s:SetFont(font,math.max(sz or 12,14),flags) end; return s
 end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
-local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.74,.43)
+local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.78,.52); do local font=heading:GetFont(); if font then heading:SetFont(font,22,"OUTLINE") end end
 local adminNames={["nippy cleric"]=true,["singorn nugtusk"]=true,["nippy"]=true,["singorn"]=true}
 local function nameKey(name)
  if type(name)=="string" then local base=name:match("^[^-]+"); if base then return base:lower():gsub("^%s+",""):gsub("%s+$","") end end
@@ -42,15 +42,25 @@ end
 local controls={}
 local body=CreateFrame("Frame",nil,f)
 body:SetPoint("TOPLEFT",12,-108); body:SetPoint("BOTTOMRIGHT",-12,12)
+local function greedScrollTheme(frame)
+ local bar=frame.ScrollBar or (frame.GetName and frame:GetName() and _G[frame:GetName().."ScrollBar"])
+ if not bar then return end
+ local thumb=bar.GetThumbTexture and bar:GetThumbTexture()
+ if thumb then thumb:SetColorTexture(.79,.64,.39,.85) end
+ for _,key in ipairs({"ScrollUpButton","ScrollDownButton","Back","Forward"}) do
+  local b=bar[key]
+  if b and b.GetNormalTexture then local tex=b:GetNormalTexture(); if tex then tex:SetVertexColor(.79,.64,.39) end end
+ end
+end
 local function button(parent,text,x,y,w,fn)
  local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
  b:SetSize(w,30); if parent==body and y==-425 then b:SetPoint("BOTTOMLEFT",parent,"BOTTOMLEFT",x,38) else b:SetPoint("TOPLEFT",x,y) end
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
- b:SetBackdropColor(.13,.14,.17,1); b:SetBackdropBorderColor(.28,.29,.33,1)
- local t=b:CreateFontString(nil,"OVERLAY","GameFontHighlight"); t:SetPoint("CENTER"); t:SetTextColor(.88,.89,.92); b:SetFontString(t)
+ b:SetBackdropColor(.13,.14,.17,1); b:SetBackdropBorderColor(.40,.34,.24,1)
+ local t=b:CreateFontString(nil,"OVERLAY","GameFontHighlight"); t:SetPoint("CENTER"); t:SetTextColor(.92,.78,.52); b:SetFontString(t)
  b:SetText(text); b:SetScript("OnClick",fn)
  b:SetScript("OnEnter",function(self) self:SetBackdropBorderColor(.82,.65,.36,1) end)
- b:SetScript("OnLeave",function(self) self:SetBackdropBorderColor(.28,.29,.33,1) end)
+ b:SetScript("OnLeave",function(self) self:SetBackdropBorderColor(self.greedActive and .82 or .40,self.greedActive and .65 or .34,self.greedActive and .36 or .24,1) end)
  return b
 end
 local close=button(f,"X",858,-10,28,function() f:Hide() end)
@@ -201,7 +211,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.9.9"
+local version="1.0.0"
 local active=false
 local test=false
 local refresh
@@ -629,6 +639,7 @@ local info=label(extra,"",12,-12); info:SetWidth(840); info:SetJustifyH("LEFT")
 local entry=CreateFrame("EditBox",nil,extra,"InputBoxTemplate"); entry:SetSize(300,30); entry:SetPoint("TOPLEFT",12,-52); entry:SetAutoFocus(false)
 -- Daily history uses local client calendar dates; older awards remain saved.
 local historyScroll=CreateFrame("ScrollFrame",nil,extra,"UIPanelScrollFrameTemplate")
+greedScrollTheme(historyScroll)
 historyScroll:SetPoint("TOPLEFT",12,-44); historyScroll:SetPoint("BOTTOMRIGHT",-32,16)
 local historyContent=CreateFrame("Frame",nil,historyScroll)
 historyContent:SetSize(1,1); historyScroll:SetScrollChild(historyContent)
@@ -713,7 +724,7 @@ f.chimeCheck:SetScript("OnClick",function(self) GREEDLootDB.muteRoll=not self:Ge
 f.chimeCheck:Hide()
 local function page(name)
  if not isMaster() then return end
- for n,b in pairs(f.tabButtons or {}) do b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .28,n==name and .65 or .29,n==name and .36 or .33,1) end
+ for n,b in pairs(f.tabButtons or {}) do b.greedActive=n==name; b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .40,n==name and .65 or .34,n==name and .36 or .24,1) end
  f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
  historyScroll:Hide(); lootPicker:Hide(); versionText:Hide(); versionButton:Hide(); f.chimeCheck:Hide()
  entry:SetShown(name=="Council Members")
@@ -746,7 +757,7 @@ for i,name in ipairs({"Loot Council","History","Settings","Detected loot","Versi
 controls[#controls+1]=button(body,"Test session",320,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
 local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
-footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,16)
+footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,14); footer:SetTextColor(.55,.56,.59)
 f:SetResizable(true)
 if f.SetResizeBounds then f:SetResizeBounds(1140,610,1600,1100) elseif f.SetMinResize then f:SetMinResize(1140,610); if f.SetMaxResize then f:SetMaxResize(1600,1100) end end
 grip=CreateFrame("Button",nil,f)
