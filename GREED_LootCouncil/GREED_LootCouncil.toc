@@ -2,6 +2,7 @@
 ## Title: GREED Loot Council
 ## Notes: Guild loot council for WoW Forever EU
 ## Author: Mr Nippy
-## Version: 0.8.5
+## Version: 0.9.0
 ## SavedVariables: GREEDLootDB
 Core.lua
+RaidStats.lua

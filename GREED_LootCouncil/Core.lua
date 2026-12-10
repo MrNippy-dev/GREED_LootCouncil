@@ -200,7 +200,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.8.5"
+local version="0.9.0"
 local active=false
 local test=false
 local refresh
@@ -797,13 +797,7 @@ launcher:SetScript("OnMouseDown",function(self,key)
  end
 end)
 launcher:SetScript("OnMouseUp",function(self,key)
- if key=="RightButton" then
-  if not self.soundSettings then
-   self.soundSettings=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); self.soundSettings:SetSize(210,60); self.soundSettings:SetPoint("BOTTOM",self,"TOP",0,8); self.soundSettings:SetFrameStrata("DIALOG"); self.soundSettings:SetClampedToScreen(true); self.soundSettings:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); self.soundSettings:SetBackdropColor(.08,.08,.09,1); self.soundSettings:SetBackdropBorderColor(.79,.64,.39,1)
-   self.soundSettings.check=CreateFrame("CheckButton",nil,self.soundSettings,"UICheckButtonTemplate"); self.soundSettings.check:SetPoint("LEFT",8,0); label(self.soundSettings.check,"Enable loot chime",32,-7); self.soundSettings.check:SetScript("OnClick",function(c) GREEDLootDB.muteRoll=not c:GetChecked(); f.chimeCheck:SetChecked(c:GetChecked()) end); self.soundSettings:Hide()
-  end
-  self.soundSettings.check:SetChecked(not GREEDLootDB.muteRoll); self.soundSettings:SetShown(not self.soundSettings:IsShown()); return
- end
+ if key=="RightButton" then if GREEDRaidStatsToggle then GREEDRaidStatsToggle() end; return end
  if key~="LeftButton" then return end
  if moving then stopLauncher(self); return end
  if not IsControlKeyDown() and self:IsMouseOver() then if self.notice then self.notice:Hide() end; f:SetShown(not f:IsShown()) end
@@ -816,7 +810,7 @@ launcher:SetScript("OnEnter",function(self)
  GameTooltip:AddLine("GREED Loot Council",.92,.74,.43)
  GameTooltip:AddLine("Left-click: Open / close loot window",1,1,1)
  GameTooltip:AddLine("Ctrl + left-drag: Move icon",.8,.8,.8)
- GameTooltip:AddLine("Right-click: Sound settings",.8,.8,.8)
+ GameTooltip:AddLine("Right-click: Raid Statistics",.8,.8,.8)
  GameTooltip:Show()
 end)
 launcher:SetScript("OnLeave",function(self)
