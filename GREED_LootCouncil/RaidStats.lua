@@ -23,16 +23,25 @@ local function label(parent,txt,x,y)
  local t=parent:CreateFontString(nil,"OVERLAY","GameFontNormal"); t:SetPoint("TOPLEFT",x,y); t:SetText(txt); return t
 end
 local function button(txt,x,y,w,fn)
- local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate"); b:SetSize(w,26); b:SetPoint("TOPLEFT",x,y); b:SetText(txt); b:SetScript("OnClick",fn); return b
+ local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(w,28); b:SetPoint("TOPLEFT",x,y)
+ b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+ local function paint(hover) local active=b.mode and b.mode==mode; b:SetBackdropColor(active and .23 or .12,active and .19 or .13,active and .12 or .16,1); b:SetBackdropBorderColor(.79,.64,.39,(hover or active) and 1 or .45) end
+ local text=b:CreateFontString(nil,"OVERLAY","GameFontNormal"); text:SetPoint("CENTER"); text:SetText(txt); text:SetTextColor(.92,.78,.52)
+ b.paint=paint; b:SetScript("OnEnter",function() paint(true) end); b:SetScript("OnLeave",function() paint(false) end); b:SetScript("OnClick",fn); paint(false); return b
 end
-label(f,"GREED / WOW FOREVER",16,-12)
-local title=label(f,"Raid Statistics",16,-32); local font=title:GetFont(); if font then title:SetFont(font,22,"OUTLINE") end
+label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
+local title=label(f,"Raid Statistics",16,-32); local font=title:GetFont(); if font then title:SetFont(font,22,"OUTLINE"); title:SetTextColor(.92,.78,.52) end
 button("X",638,-12,30,function() f:Hide() end)
-local summary=label(f,"",16,-106)
+local summary=label(f,"",16,-102)
 local encounter=label(f,"",120,-76); encounter:SetWidth(430); encounter:SetJustifyH("CENTER")
-local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",16,-172); scroll:SetPoint("BOTTOMRIGHT",-32,45)
+local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",16,-180); scroll:SetPoint("BOTTOMRIGHT",-32,45)
 local content=CreateFrame("Frame",nil,scroll); content:SetSize(620,1); scroll:SetScrollChild(content)
 local rows={}
+local damageTab,healingTab
+local empty=label(f,"No encounter data yet",0,0); empty:ClearAllPoints(); empty:SetPoint("CENTER",f,"CENTER",0,-35); empty:SetTextColor(.65,.66,.69)
+local footer=label(f,"Developed by Mr Nippy",16,-493); footer:SetTextColor(.55,.56,.59)
+local header=label(f,"PLAYER",24,-153); header:SetTextColor(.72,.65,.49)
+local metric=label(f,"TOTAL  /  PER SECOND",480,-153); metric:SetTextColor(.72,.65,.49)
 local function render()
  local hist=history(); local e=selected==0 and current or hist[selected]
  if not e then encounter:SetText("No active encounter"); summary:SetText("Waiting for boss encounter events."); else
@@ -41,6 +50,7 @@ local function render()
  local d,h=0,0; for _,v in pairs(e.players) do d=d+v.damage; h=h+v.healing end
  summary:SetText(string.format("%ds    Damage: %s    Healing: %s",duration,d,h))
  end
+ if damageTab then damageTab.paint(false); healingTab.paint(false) end
  local data={}; if e then for _,v in pairs(e.players) do if v[mode]>0 then data[#data+1]=v end end end
  table.sort(data,function(a,b) return a[mode]>b[mode] end)
  for _,r in ipairs(rows) do r:Hide() end
@@ -56,15 +66,14 @@ local function render()
   r:SetMinMaxValues(0,data[1][mode]); r:SetValue(v[mode]); r.name:SetText(i..". "..v.name)
   r.value:SetText(string.format("%d   |   %.1f /s",v[mode],v[mode]/math.max(1,e.duration or GetTime()-e.started))); r:Show()
  end
- content:SetHeight(math.max(1,#data*29))
+ content:SetHeight(math.max(1,#data*29)); empty:SetShown(#data==0); empty:SetText(e and "No recorded activity for this category" or "No encounter data yet"); if scroll.ScrollBar then scroll.ScrollBar:SetShown(#data*29>scroll:GetHeight()) end
 end
 button("Older",16,-70,90,function() local h=history(); if selected==0 then selected=#h else selected=math.max(1,selected-1) end; render() end)
 button("Newer / Live",550,-70,110,function() if selected>0 then selected=selected+1; if selected>#history() then selected=0 end end; render() end)
-button("Damage done",16,-136,145,function() mode="damage"; render() end)
-button("Healing done",168,-136,145,function() mode="healing"; render() end)
-local check=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate"); check:SetPoint("BOTTOMLEFT",12,8); label(check,"Enable loot chime",32,-8)
-check:SetScript("OnClick",function(self) history(); GREEDLootDB.muteRoll=not self:GetChecked() end)
-f:SetScript("OnShow",function() history(); check:SetChecked(not GREEDLootDB.muteRoll); render() end)
+damageTab=button("Damage done",16,-120,145,function() mode="damage"; render() end)
+healingTab=button("Healing done",168,-120,145,function() mode="healing"; render() end)
+damageTab.mode="damage"; healingTab.mode="healing"
+f:SetScript("OnShow",function() render() end)
 f:Hide()
 function GREEDRaidStatsToggle() f:SetShown(not f:IsShown()) end
 local function finish(result)
