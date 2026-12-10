@@ -200,7 +200,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.8.2"
+local version="0.8.3"
 local active=false
 local test=false
 local refresh
@@ -410,11 +410,56 @@ end
 if hooksecurefunc and ContainerFrameItemButton_OnModifiedClick then
  hooksecurefunc("ContainerFrameItemButton_OnModifiedClick",bagShiftClick)
 end
+local raidAnnouncement={}
+do
+ local banner=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
+ banner:SetSize(650,110); banner:SetPoint("TOP",UIParent,"TOP",0,-95); banner:SetFrameStrata("HIGH")
+ banner:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+ banner:SetBackdropColor(.06,.06,.07,.88); banner:SetBackdropBorderColor(.79,.64,.39,1)
+ local title=banner:CreateFontString(nil,"OVERLAY","GameFontNormalLarge"); title:SetPoint("TOP",0,-12); title:SetText("GREED ANNOUNCEMENT"); title:SetTextColor(.79,.64,.39)
+ local message=banner:CreateFontString(nil,"OVERLAY","GameFontNormalLarge"); message:SetPoint("TOPLEFT",18,-36); message:SetPoint("BOTTOMRIGHT",-18,10); message:SetJustifyH("CENTER"); message:SetJustifyV("MIDDLE")
+ local font=message:GetFont(); if font then message:SetFont(font,26,"OUTLINE") end; message:SetTextColor(1,.82,.43)
+ banner:Hide()
+ local seen,last={},{}
+ local function clean(v) return (v:gsub("[%c|]"," "):match("^%s*(.-)%s*$")) end
+ function raidAnnouncement.show(author,id,value)
+  if not isAdminName(author) or type(value)~="string" or #value>180 or #id>40 then return end
+  value=clean(value); if value=="" then return end
+  local now=GetTime(); local key=nameKey(author); if not key then return end
+  for k,t in pairs(seen) do if now-t>120 then seen[k]=nil end end
+  local token=key..":"..id
+  if seen[token] or (last[key] and now-last[key]<3) then return end
+  seen[token]=now; last[key]=now
+  message:SetText(value); banner:SetAlpha(1); banner.untilTime=now+5; banner:Show()
+  if not GREEDLootDB.muteRoll and PlaySoundFile then pcall(PlaySoundFile,"Interface\\AddOns\\GREED_LootCouncil\\Sounds\\LootChime.wav","Master") end
+ end
+ banner:SetScript("OnUpdate",function(self) local remaining=self.untilTime-GetTime(); if remaining<=0 then self:Hide() elseif remaining<.6 then self:SetAlpha(remaining/.6) end end)
+ local panel=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); panel:SetSize(490,170); panel:SetPoint("CENTER"); panel:SetFrameStrata("DIALOG"); panel:EnableMouse(true)
+ panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); panel:SetBackdropColor(.08,.09,.11,1); panel:SetBackdropBorderColor(.79,.64,.39,1)
+ label(panel,"GREED Raid Announcement",16,-14):SetTextColor(.92,.74,.43)
+ local input=CreateFrame("EditBox",nil,panel,"InputBoxTemplate"); input:SetSize(450,30); input:SetPoint("TOPLEFT",20,-62); input:SetAutoFocus(false); input:SetMaxLetters(180)
+ local lastSent=-10; local serial=0
+ local function broadcast()
+  if not isMaster() then panel:Hide(); return end
+  local value=clean(input:GetText()); if value=="" or #value>180 then print("GREED: Enter a message of up to 180 bytes."); return end
+  if not groupChannel() then print("GREED: Join a party or raid first."); return end
+  if GetTime()-lastSent<3 then print("GREED: Wait before sending another announcement."); return end
+  lastSent=GetTime(); serial=serial+1; local id=tostring(time()).."-"..serial
+  send("ANNOUNCE\t"..id.."\t"..value); raidAnnouncement.show(UnitName("player"),id,value); panel:Hide()
+ end
+ button(panel,"Broadcast",16,-116,145,broadcast); button(panel,"Cancel",174,-116,100,function() panel:Hide() end)
+ input:SetScript("OnEscapePressed",function() panel:Hide() end); input:SetScript("OnEnterPressed",broadcast); panel:Hide()
+ local launch=button(f,"Announcement",0,0,145,function() if not isMaster() then return end; input:SetText(""); panel:Show(); input:SetFocus() end)
+ launch:ClearAllPoints(); launch:SetPoint("TOPRIGHT",f,"TOPRIGHT",-85,-45); launch:Hide()
+ function raidAnnouncement.toggle() if not isMaster() then return end; f:Show(); launch:SetShown(not launch:IsShown()) end
+ function raidAnnouncement.permissions() if not isMaster() then launch:Hide(); panel:Hide() end end
+end
 local function authorized(sender)
  return isAdminName(sender)
 end
 local function permissions()
  local allowed=isMaster()
+ raidAnnouncement.permissions()
  for _,control in ipairs(controls) do control:SetShown(allowed) end
  item:EnableMouse(allowed)
  if allowed then item:Enable() else item:ClearFocus(); item:Disable(); awardDialog:Hide() end
@@ -491,6 +536,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  elseif event=="CHAT_MSG_ADDON" then
   if msg~=prefix or (channel~="RAID" and channel~="PARTY") or type(sender)~="string" or type(author)~="string" then return end
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
+  if op=="ANNOUNCE" then if raidUnit(author) and authorized(author) then raidAnnouncement.show(author,id,data) end; return end
   if op=="VERSION_QUERY" then if raidUnit(author) and not isMe(author) then send("VERSION_REPLY\t0\t"..version) end; return end
   if op=="VERSION_REPLY" then if raidUnit(author) and data:match("^%d+%.%d+%.%d+$") then versions[UnitName(raidUnit(author))]=data end; return end
   if op=="ADMIN" and ownerName(author) then
@@ -534,6 +580,7 @@ end)
 SLASH_GREEDLOOT1="/greed"
 SlashCmdList.GREEDLOOT=function(msg)
  local cmd,arg=msg:match("^(%S*)%s*(.-)$")
+ if cmd=="broadcast" then if isMaster() then raidAnnouncement.toggle() end; return end
  if cmd=="admin" then
   if not (ownerName(UnitName("player")) or (UnitFullName and ownerName(UnitFullName("player")))) then return end
   if arg=="list" then for n in pairs(adminNames) do print("GREED: Built-in admin: "..n) end; for n in pairs(GREEDLootDB.admins) do print("GREED: Admin: "..n) end; return end
