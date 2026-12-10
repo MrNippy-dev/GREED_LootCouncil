@@ -1,5 +1,10 @@
 local addon = ...
 local f = CreateFrame("Frame", "GREEDLootCouncilFrame", UIParent, "BackdropTemplate")
+if type(UISpecialFrames)=="table" then
+ local registered=false
+ for _,name in ipairs(UISpecialFrames) do if name=="GREEDLootCouncilFrame" then registered=true; break end end
+ if not registered then table.insert(UISpecialFrames,"GREEDLootCouncilFrame") end
+end
 f:SetSize(1140, 610)
 f:SetClampedToScreen(true)
 f:SetPoint("CENTER")
@@ -195,7 +200,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.8.1"
+local version="0.8.2"
 local active=false
 local test=false
 local refresh
