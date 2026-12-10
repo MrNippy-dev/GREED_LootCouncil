@@ -1,5 +1,6 @@
 local current, selected, mode = nil, 0, "damage"
 local roster, pets = {}, {}
+local demo, demoButton
 local function history()
  GREEDLootDB=GREEDLootDB or {}
  GREEDLootDB.raidStats=GREEDLootDB.raidStats or {}
@@ -43,7 +44,7 @@ local footer=label(f,"Developed by Mr Nippy",16,-493); footer:SetTextColor(.55,.
 local header=label(f,"PLAYER",24,-153); header:SetTextColor(.72,.65,.49)
 local metric=label(f,"TOTAL  /  PER SECOND",480,-153); metric:SetTextColor(.72,.65,.49)
 local function render()
- local hist=history(); local e=selected==0 and current or hist[selected]
+ local hist=history(); local e=demo or (selected==0 and current or hist[selected])
  if not e then encounter:SetText("No active encounter"); summary:SetText("Waiting for boss encounter events."); else
  encounter:SetText(e.name.." - "..(e.result or "In progress"))
  local duration=math.max(1,e.duration or (GetTime()-e.started))
@@ -51,6 +52,7 @@ local function render()
  summary:SetText(string.format("%ds    Damage: %s    Healing: %s",duration,d,h))
  end
  if damageTab then damageTab.paint(false); healingTab.paint(false) end
+ if demoButton then demoButton:SetShown(not current); end
  local data={}; if e then for _,v in pairs(e.players) do if v[mode]>0 then data[#data+1]=v end end end
  table.sort(data,function(a,b) return a[mode]>b[mode] end)
  for _,r in ipairs(rows) do r:Hide() end
@@ -68,11 +70,23 @@ local function render()
  end
  content:SetHeight(math.max(1,#data*29)); empty:SetShown(#data==0); empty:SetText(e and "No recorded activity for this category" or "No encounter data yet"); if scroll.ScrollBar then scroll.ScrollBar:SetShown(#data*29>scroll:GetHeight()) end
 end
-button("Older",16,-70,90,function() local h=history(); if selected==0 then selected=#h else selected=math.max(1,selected-1) end; render() end)
-button("Newer / Live",550,-70,110,function() if selected>0 then selected=selected+1; if selected>#history() then selected=0 end end; render() end)
+button("Older",16,-70,90,function() local h=history(); demo=nil; if selected==0 then selected=#h else selected=math.max(1,selected-1) end; render() end)
+button("Newer / Live",550,-70,110,function() demo=nil; if selected>0 then selected=selected+1; if selected>#history() then selected=0 end end; render() end)
 damageTab=button("Damage done",16,-120,145,function() mode="damage"; render() end)
 healingTab=button("Healing done",168,-120,145,function() mode="healing"; render() end)
 damageTab.mode="damage"; healingTab.mode="healing"
+demoButton=button("Simulate Raid",480,-120,180,function()
+ if demo then demo=nil; render(); return end
+ if current then return end
+ demo={name="TEST - Magmadar",started=GetTime(),players={}}
+ local classes={"WARRIOR","ROGUE","MAGE","HUNTER","WARLOCK","PRIEST","SHAMAN","DRUID","PALADIN"}
+ for i=1,40 do
+  local class=classes[(i-1)%#classes+1]
+  local healer=class=="PRIEST" or class=="SHAMAN" or class=="DRUID" or class=="PALADIN"
+  demo.players[i]={name=class:sub(1,1)..class:sub(2):lower().." "..i,class=class,damage=0,healing=0,dps=healer and math.random(30,180) or math.random(350,950),hps=healer and math.random(180,650) or 0}
+ end
+ render()
+end)
 f:SetScript("OnShow",function() render() end)
 f:Hide()
 function GREEDRaidStatsToggle() f:SetShown(not f:IsShown()) end
@@ -100,11 +114,11 @@ local function combat(...)
  v[kind]=v[kind]+amount
 end
 ev:SetScript("OnEvent",function(_,event,...)
- if event=="ENCOUNTER_START" then local id,name=...; if current then finish("Interrupted") end; scan(); current={id=id,name=name or "Boss",started=GetTime(),date=time(),players={}}; selected=0
+ if event=="ENCOUNTER_START" then demo=nil; local id,name=...; if current then finish("Interrupted") end; scan(); current={id=id,name=name or "Boss",started=GetTime(),date=time(),players={}}; selected=0
  elseif event=="ENCOUNTER_END" then local id,_,_,_,success=...; if current and current.id==id then finish(success==1 and "Defeated" or "Wipe") end
  elseif event=="COMBAT_LOG_EVENT_UNFILTERED" then if current then if CombatLogGetCurrentEventInfo then combat(CombatLogGetCurrentEventInfo()) else combat(...) end end
  elseif event=="PLAYER_LOGOUT" then if current then finish("Interrupted") end
  else scan() end
 end)
 local elapsed=0
-f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=1 then elapsed=0; render() end end)
+f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=.25 then elapsed=0; if demo and not demo.duration then local seconds=math.min(20,GetTime()-demo.started); for _,v in pairs(demo.players) do v.damage=math.floor(v.dps*seconds); v.healing=math.floor(v.hps*seconds) end; if seconds>=20 then demo.duration=20; demo.result="Simulated kill" end end; render() end end)
