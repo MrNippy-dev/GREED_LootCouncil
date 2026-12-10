@@ -200,7 +200,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.8.3"
+local version="0.8.4"
 local active=false
 local test=false
 local refresh
@@ -413,11 +413,11 @@ end
 local raidAnnouncement={}
 do
  local banner=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
- banner:SetSize(650,110); banner:SetPoint("TOP",UIParent,"TOP",0,-95); banner:SetFrameStrata("HIGH")
+ banner:SetSize(650,110); banner:SetPoint("TOP",UIParent,"TOP",0,-95); banner:SetFrameStrata("TOOLTIP"); banner:EnableMouse(false)
  banner:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
  banner:SetBackdropColor(.06,.06,.07,.88); banner:SetBackdropBorderColor(.79,.64,.39,1)
  local title=banner:CreateFontString(nil,"OVERLAY","GameFontNormalLarge"); title:SetPoint("TOP",0,-12); title:SetText("GREED ANNOUNCEMENT"); title:SetTextColor(.79,.64,.39)
- local message=banner:CreateFontString(nil,"OVERLAY","GameFontNormalLarge"); message:SetPoint("TOPLEFT",18,-36); message:SetPoint("BOTTOMRIGHT",-18,10); message:SetJustifyH("CENTER"); message:SetJustifyV("MIDDLE")
+ local message=banner:CreateFontString(nil,"OVERLAY","GameFontNormalLarge"); message:SetPoint("TOPLEFT",18,-36); message:SetPoint("BOTTOMRIGHT",-18,10); message:SetJustifyH("CENTER"); message:SetJustifyV("MIDDLE"); message:SetWordWrap(true)
  local font=message:GetFont(); if font then message:SetFont(font,26,"OUTLINE") end; message:SetTextColor(1,.82,.43)
  banner:Hide()
  local seen,last={},{}
@@ -430,10 +430,10 @@ do
   local token=key..":"..id
   if seen[token] or (last[key] and now-last[key]<3) then return end
   seen[token]=now; last[key]=now
-  message:SetText(value); banner:SetAlpha(1); banner.untilTime=now+5; banner:Show()
+  message:SetText(value); banner:SetHeight( math.max(110, message:GetStringHeight()+56) ); banner:SetAlpha(0); banner.startTime=now; banner.untilTime=now+6; banner:Show()
   if not GREEDLootDB.muteRoll and PlaySoundFile then pcall(PlaySoundFile,"Interface\\AddOns\\GREED_LootCouncil\\Sounds\\LootChime.wav","Master") end
  end
- banner:SetScript("OnUpdate",function(self) local remaining=self.untilTime-GetTime(); if remaining<=0 then self:Hide() elseif remaining<.6 then self:SetAlpha(remaining/.6) end end)
+ banner:SetScript("OnUpdate",function(self) local remaining=self.untilTime-GetTime(); if remaining<=0 then self:Hide() else self:SetAlpha(math.min(1,(GetTime()-self.startTime)/.25,remaining/.6)) end end)
  local panel=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); panel:SetSize(490,170); panel:SetPoint("CENTER"); panel:SetFrameStrata("DIALOG"); panel:EnableMouse(true)
  panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); panel:SetBackdropColor(.08,.09,.11,1); panel:SetBackdropBorderColor(.79,.64,.39,1)
  label(panel,"GREED Raid Announcement",16,-14):SetTextColor(.92,.74,.43)
@@ -450,7 +450,7 @@ do
  button(panel,"Broadcast",16,-116,145,broadcast); button(panel,"Cancel",174,-116,100,function() panel:Hide() end)
  input:SetScript("OnEscapePressed",function() panel:Hide() end); input:SetScript("OnEnterPressed",broadcast); panel:Hide()
  local launch=button(f,"Announcement",0,0,145,function() if not isMaster() then return end; input:SetText(""); panel:Show(); input:SetFocus() end)
- launch:ClearAllPoints(); launch:SetPoint("TOPRIGHT",f,"TOPRIGHT",-85,-45); launch:Hide()
+ launch:ClearAllPoints(); launch:SetPoint("TOPRIGHT",f,"TOPRIGHT",-85,-10); launch:Hide()
  function raidAnnouncement.toggle() if not isMaster() then return end; f:Show(); launch:SetShown(not launch:IsShown()) end
  function raidAnnouncement.permissions() if not isMaster() then launch:Hide(); panel:Hide() end end
 end
