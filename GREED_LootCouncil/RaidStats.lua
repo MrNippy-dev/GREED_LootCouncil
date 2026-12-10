@@ -1,6 +1,5 @@
 local current, selected, mode = nil, 0, "damage"
 local roster, pets = {}, {}
-local demo, demoButton
 local function history()
  GREEDLootDB=GREEDLootDB or {}
  GREEDLootDB.raidStats=GREEDLootDB.raidStats or {}
@@ -78,36 +77,7 @@ end
 local function spells(e,v,kind)
  local out={}
  if not e or not v then return out end
- if not e.native then
-  local pools={
-   WARRIOR={{"Mortal Strike",12294},{"Bloodthirst",23881},{"Heroic Strike",78},{"Execute",5308},{"Melee",6603}},
-   ROGUE={{"Sinister Strike",1752},{"Eviscerate",2098},{"Instant Poison",8680},{"Rupture",1943},{"Melee",6603}},
-   MAGE={{"Frostbolt",116},{"Fire Blast",2136},{"Arcane Explosion",1449},{"Fireball",133}},
-   HUNTER={{"Auto Shot",75},{"Aimed Shot",19434},{"Multi-Shot",2643},{"Serpent Sting",1978},{"Bite",17253}},
-   WARLOCK={{"Shadow Bolt",686},{"Corruption",172},{"Immolate",348},{"Curse of Agony",980}},
-   PRIEST={{"Mind Blast",8092},{"Shadow Word: Pain",589},{"Smite",585},{"Wand",5019}},
-   SHAMAN={{"Lightning Bolt",403},{"Earth Shock",8042},{"Flame Shock",8050},{"Melee",6603}},
-   DRUID={{"Shred",5221},{"Rip",1079},{"Ferocious Bite",22568},{"Melee",6603}},
-   PALADIN={{"Judgement",20271},{"Consecration",26573},{"Holy Shock",20473},{"Melee",6603}}
-  }
-  local heals={
-   PRIEST={{"Flash Heal",2061},{"Greater Heal",2060},{"Renew",139},{"Prayer of Healing",596},{"Heal",2054}},
-   SHAMAN={{"Chain Heal",1064},{"Healing Wave",331},{"Lesser Healing Wave",8004}},
-   DRUID={{"Healing Touch",5185},{"Rejuvenation",774},{"Regrowth",8936}},
-   PALADIN={{"Flash of Light",19750},{"Holy Light",635},{"Holy Shock",20473}}
-  }
-  local pool=(kind=="healing" and heals[v.class] or pools[v.class]) or {}
-  v.demoWeights=v.demoWeights or {}; local weights=v.demoWeights[kind]
-  if not weights then weights={}; local sum=0; for i=1,#pool do weights[i]=math.random(10,100); sum=sum+weights[i] end; for i=1,#pool do weights[i]=weights[i]/sum end; v.demoWeights[kind]=weights end
-  local remaining=math.floor(v[kind])
-  for i,sp in ipairs(pool) do
-   local info=C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(sp[2])
-   local amount=i==#pool and remaining or math.floor(v[kind]*weights[i]); remaining=remaining-amount
-   out[i]={name=sp[1],icon=number(info,"iconID"),amount=amount}
-  end
-  table.sort(out,function(a,b) return a.amount>b.amount end)
-  return out
- end
+ if not e.native then return out end
  if not allowed() then return out end
  local ok,src=pcall(C_DamageMeter.GetCombatSessionSourceFromID,e.id,kind=="damage" and 0 or 2,v.guid,v.creature)
  local list=ok and field(src,"combatSpells")
@@ -153,7 +123,7 @@ local function showSpells(r,expanded)
  end
 end
 local function render()
- local e=demo or current
+ local e=current
  if not e then encounter:SetText("No active encounter"); summary:SetText("Native meter data available outside combat only."); else
  encounter:SetText(e.name.." - "..(e.result or "In progress"))
  local duration=math.max(1,e.duration or (GetTime()-e.started))
@@ -161,7 +131,6 @@ local function render()
  summary:SetText(string.format("%ds    Damage: %s    Healing: %s",duration,d,h))
  end
  if damageTab then damageTab.paint(false); healingTab.paint(false) end
- if demoButton then demoButton:SetShown(true); end
  local data={}; if e then for _,v in pairs(e.players) do if v[mode]>0 then data[#data+1]=v end end end
  table.sort(data,function(a,b) return a[mode]>b[mode] end)
  for _,r in ipairs(rows) do r:Hide(); r.entry=nil end
@@ -179,23 +148,11 @@ local function render()
  end
  content:SetHeight(math.max(1,#data*29)); empty:SetShown(#data==0); empty:SetText(e and "No recorded activity for this category" or "No encounter data yet"); if scroll.ScrollBar then scroll.ScrollBar:SetShown(#data*29>scroll:GetHeight()) end
 end
-button("Older",16,-70,90,function() demo=nil; selected=math.min(math.max(0,#sessions-1),selected+1); refreshNative(); render() end)
-button("Newer / Live",550,-70,110,function() demo=nil; selected=math.max(0,selected-1); refreshNative(); render() end)
+button("Older",16,-70,90,function() selected=math.min(math.max(0,#sessions-1),selected+1); refreshNative(); render() end)
+button("Newer / Live",550,-70,110,function() selected=math.max(0,selected-1); refreshNative(); render() end)
 damageTab=button("Damage done",16,-120,145,function() mode="damage"; render() end)
 healingTab=button("Healing done",168,-120,145,function() mode="healing"; render() end)
 damageTab.mode="damage"; healingTab.mode="healing"
-demoButton=button("Simulate Raid",480,-120,180,function()
- if demo then demo=nil; render(); return end
- if InCombatLockdown() then return end
- demo={name="TEST - Magmadar",started=GetTime(),players={}}
- local classes={"WARRIOR","ROGUE","MAGE","HUNTER","WARLOCK","PRIEST","SHAMAN","DRUID","PALADIN"}
- for i=1,40 do
-  local class=classes[(i-1)%#classes+1]
-  local healer=class=="PRIEST" or class=="SHAMAN" or class=="DRUID" or class=="PALADIN"
-  demo.players[i]={name=class:sub(1,1)..class:sub(2):lower().." "..i,class=class,damage=0,healing=0,dps=healer and math.random(30,180) or math.random(350,950),hps=healer and math.random(180,650) or 0}
- end
- render()
-end)
 f:SetScript("OnShow",function() refreshNative(); render() end)
 f:Hide()
 function GREEDRaidStatsToggle() f:SetShown(not f:IsShown()) end
@@ -212,6 +169,6 @@ local gt=grip:CreateTexture(nil,"ARTWORK"); gt:SetAllPoints(); gt:SetTexture("In
 grip:SetScript("OnMouseDown",function(_,key) if key=="LeftButton" then f:StartSizing("BOTTOMRIGHT") end end)
 grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing() end)
 f:SetScript("OnSizeChanged",function(self,w,h) content:SetWidth(math.max(1,w-60)); render() end)
-local guard=CreateFrame("Frame"); guard:RegisterEvent("PLAYER_REGEN_DISABLED"); guard:SetScript("OnEvent",function() current=nil; demo=nil; detail:Hide(); GameTooltip:Hide(); if f:IsShown() then render() end end)
+local guard=CreateFrame("Frame"); guard:RegisterEvent("PLAYER_REGEN_DISABLED"); guard:SetScript("OnEvent",function() current=nil; detail:Hide(); GameTooltip:Hide(); if f:IsShown() then render() end end)
 local elapsed=0
-f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=.25 then elapsed=0; if not demo then refreshNative() end; if demo and not demo.duration then local seconds=math.min(20,GetTime()-demo.started); for _,v in pairs(demo.players) do v.damage=math.floor(v.dps*seconds); v.healing=math.floor(v.hps*seconds) end; if seconds>=20 then demo.duration=20; demo.result="Simulated kill" end end; render() end end)
+f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=1 then elapsed=0; refreshNative(); render() end end)
