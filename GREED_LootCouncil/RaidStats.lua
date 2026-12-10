@@ -79,8 +79,33 @@ local function spells(e,v,kind)
  local out={}
  if not e or not v then return out end
  if not e.native then
-  local names=kind=="healing" and {"Flash Heal","Greater Heal","Renew"} or {"Primary ability","Secondary ability","Melee / periodic"}
-  for i,p in ipairs({.55,.30,.15}) do out[i]={name=names[i],amount=v[kind]*p} end
+  local pools={
+   WARRIOR={{"Mortal Strike",12294},{"Bloodthirst",23881},{"Heroic Strike",78},{"Execute",5308},{"Melee",6603}},
+   ROGUE={{"Sinister Strike",1752},{"Eviscerate",2098},{"Instant Poison",8680},{"Rupture",1943},{"Melee",6603}},
+   MAGE={{"Frostbolt",116},{"Fire Blast",2136},{"Arcane Explosion",1449},{"Fireball",133}},
+   HUNTER={{"Auto Shot",75},{"Aimed Shot",19434},{"Multi-Shot",2643},{"Serpent Sting",1978},{"Bite",17253}},
+   WARLOCK={{"Shadow Bolt",686},{"Corruption",172},{"Immolate",348},{"Curse of Agony",980}},
+   PRIEST={{"Mind Blast",8092},{"Shadow Word: Pain",589},{"Smite",585},{"Wand",5019}},
+   SHAMAN={{"Lightning Bolt",403},{"Earth Shock",8042},{"Flame Shock",8050},{"Melee",6603}},
+   DRUID={{"Shred",5221},{"Rip",1079},{"Ferocious Bite",22568},{"Melee",6603}},
+   PALADIN={{"Judgement",20271},{"Consecration",26573},{"Holy Shock",20473},{"Melee",6603}}
+  }
+  local heals={
+   PRIEST={{"Flash Heal",2061},{"Greater Heal",2060},{"Renew",139},{"Prayer of Healing",596},{"Heal",2054}},
+   SHAMAN={{"Chain Heal",1064},{"Healing Wave",331},{"Lesser Healing Wave",8004}},
+   DRUID={{"Healing Touch",5185},{"Rejuvenation",774},{"Regrowth",8936}},
+   PALADIN={{"Flash of Light",19750},{"Holy Light",635},{"Holy Shock",20473}}
+  }
+  local pool=(kind=="healing" and heals[v.class] or pools[v.class]) or {}
+  v.demoWeights=v.demoWeights or {}; local weights=v.demoWeights[kind]
+  if not weights then weights={}; local sum=0; for i=1,#pool do weights[i]=math.random(10,100); sum=sum+weights[i] end; for i=1,#pool do weights[i]=weights[i]/sum end; v.demoWeights[kind]=weights end
+  local remaining=math.floor(v[kind])
+  for i,sp in ipairs(pool) do
+   local info=C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(sp[2])
+   local amount=i==#pool and remaining or math.floor(v[kind]*weights[i]); remaining=remaining-amount
+   out[i]={name=sp[1],icon=number(info,"iconID"),amount=amount}
+  end
+  table.sort(out,function(a,b) return a.amount>b.amount end)
   return out
  end
  if not allowed() then return out end
