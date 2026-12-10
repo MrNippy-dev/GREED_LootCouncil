@@ -200,7 +200,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.8.4"
+local version="0.8.5"
 local active=false
 local test=false
 local refresh
@@ -430,10 +430,10 @@ do
   local token=key..":"..id
   if seen[token] or (last[key] and now-last[key]<3) then return end
   seen[token]=now; last[key]=now
-  message:SetText(value); banner:SetHeight( math.max(110, message:GetStringHeight()+56) ); banner:SetAlpha(0); banner.startTime=now; banner.untilTime=now+6; banner:Show()
+  message:SetText(value); banner:SetHeight( math.max(110, message:GetStringHeight()+56) ); banner:SetAlpha(0); banner.startTime=now; banner.untilTime=now+6.5; banner:Show()
   if not GREEDLootDB.muteRoll and PlaySoundFile then pcall(PlaySoundFile,"Interface\\AddOns\\GREED_LootCouncil\\Sounds\\LootChime.wav","Master") end
  end
- banner:SetScript("OnUpdate",function(self) local remaining=self.untilTime-GetTime(); if remaining<=0 then self:Hide() else self:SetAlpha(math.min(1,(GetTime()-self.startTime)/.25,remaining/.6)) end end)
+ banner:SetScript("OnUpdate",function(self) local remaining=self.untilTime-GetTime(); if remaining<=0 then self:Hide() else local a=math.max(0,math.min(1,(GetTime()-self.startTime)/1,remaining/1.5)); self:SetAlpha(a*a*(3-2*a)) end end)
  local panel=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); panel:SetSize(490,170); panel:SetPoint("CENTER"); panel:SetFrameStrata("DIALOG"); panel:EnableMouse(true)
  panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); panel:SetBackdropColor(.08,.09,.11,1); panel:SetBackdropBorderColor(.79,.64,.39,1)
  label(panel,"GREED Raid Announcement",16,-14):SetTextColor(.92,.74,.43)
