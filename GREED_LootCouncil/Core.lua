@@ -195,7 +195,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.8.0"
+local version="0.8.1"
 local active=false
 local test=false
 local refresh
@@ -646,11 +646,16 @@ end
 local versionButton=button(extra,"Check versions",12,-50,160,function() versions={}; send("VERSION_QUERY\t0"); renderVersions() end)
 versionText:Hide(); versionButton:Hide(); lootPicker:Hide()
 extra:HookScript("OnUpdate",function(self,elapsed) if f.page~="Versions" then return end; self.elapsed=(self.elapsed or 0)+elapsed; if self.elapsed>1 then self.elapsed=0; renderVersions() end end)
+f.chimeCheck=CreateFrame("CheckButton",nil,extra,"UICheckButtonTemplate")
+f.chimeCheck:SetPoint("TOPLEFT",12,-105)
+f.chimeCheck.text=label(f.chimeCheck,"Enable loot chime",32,-7)
+f.chimeCheck:SetScript("OnClick",function(self) GREEDLootDB.muteRoll=not self:GetChecked() end)
+f.chimeCheck:Hide()
 local function page(name)
  if not isMaster() then return end
  for n,b in pairs(f.tabButtons or {}) do b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .28,n==name and .65 or .29,n==name and .36 or .33,1) end
  f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
- historyScroll:Hide(); lootPicker:Hide(); versionText:Hide(); versionButton:Hide()
+ historyScroll:Hide(); lootPicker:Hide(); versionText:Hide(); versionButton:Hide(); f.chimeCheck:Hide()
  entry:SetShown(name=="Council Members")
  for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
  if name=="Council Members" then
@@ -664,6 +669,7 @@ local function page(name)
  elseif name=="History" then
   historyScroll:Show(); renderHistory(true)
  elseif name=="Settings" then
+  f.chimeCheck:SetChecked(not GREEDLootDB.muteRoll); f.chimeCheck:Show()
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
   local loaded=(C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
   if loaded and loaded("ForeverLevelingBiS") then info:SetText(info:GetText().."\nForeverLevelingBiS detected. Automatic spec scoring not connected.") end
@@ -739,6 +745,13 @@ launcher:SetScript("OnMouseDown",function(self,key)
  end
 end)
 launcher:SetScript("OnMouseUp",function(self,key)
+ if key=="RightButton" then
+  if not self.soundSettings then
+   self.soundSettings=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); self.soundSettings:SetSize(210,60); self.soundSettings:SetPoint("BOTTOM",self,"TOP",0,8); self.soundSettings:SetFrameStrata("DIALOG"); self.soundSettings:SetClampedToScreen(true); self.soundSettings:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); self.soundSettings:SetBackdropColor(.08,.08,.09,1); self.soundSettings:SetBackdropBorderColor(.79,.64,.39,1)
+   self.soundSettings.check=CreateFrame("CheckButton",nil,self.soundSettings,"UICheckButtonTemplate"); self.soundSettings.check:SetPoint("LEFT",8,0); label(self.soundSettings.check,"Enable loot chime",32,-7); self.soundSettings.check:SetScript("OnClick",function(c) GREEDLootDB.muteRoll=not c:GetChecked(); f.chimeCheck:SetChecked(c:GetChecked()) end); self.soundSettings:Hide()
+  end
+  self.soundSettings.check:SetChecked(not GREEDLootDB.muteRoll); self.soundSettings:SetShown(not self.soundSettings:IsShown()); return
+ end
  if key~="LeftButton" then return end
  if moving then stopLauncher(self); return end
  if not IsControlKeyDown() and self:IsMouseOver() then if self.notice then self.notice:Hide() end; f:SetShown(not f:IsShown()) end
@@ -751,6 +764,7 @@ launcher:SetScript("OnEnter",function(self)
  GameTooltip:AddLine("GREED Loot Council",.92,.74,.43)
  GameTooltip:AddLine("Left-click: Open / close loot window",1,1,1)
  GameTooltip:AddLine("Ctrl + left-drag: Move icon",.8,.8,.8)
+ GameTooltip:AddLine("Right-click: Sound settings",.8,.8,.8)
  GameTooltip:Show()
 end)
 launcher:SetScript("OnLeave",function(self)
@@ -795,6 +809,7 @@ preview:SetScript("OnEnter",function(self) showGearTip(self,self.link) end)
 preview:SetScript("OnLeave",function(self) if not self.pinned then gearTip:Hide() end end)
 local notice=rollCard(UIParent,260,52); notice:SetFrameStrata("HIGH"); launcher.notice=notice
 local lastRoll
+local sounded={}
 local function fillCard(b,link,title)
  b.link=link; b.title:SetText(title); b.name:SetText(link); b.pic:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
 end
@@ -807,11 +822,15 @@ notice:SetClampedToScreen(true)
 notice:SetScript("OnUpdate",anchorNotice)
 updateRollUI=function()
  local link=active and not test and sessionLink
- if not link then lastRoll=nil; preview:Hide(); notice:Hide(); return end
+ if not link then lastRoll=nil; sounded.fallback=nil; preview:Hide(); notice:Hide(); return end
  fillCard(preview,link,"Currently rolling"); preview:Show()
  local key=(sessionID or tostring(host))..link
  if key~=lastRoll then
   lastRoll=key; fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
-  if not (GREEDLootDB and GREEDLootDB.muteRoll) and PlaySound then pcall(PlaySound,856,"SFX") end
+  local soundKey=sessionID and (short(host)..":"..sessionID) or nil
+  local fallback=short(host)..":"..link
+  local already=(soundKey and sounded[soundKey]) or (sounded.fallback==fallback)
+  if soundKey then sounded[soundKey]=true; sounded.fallback=nil else sounded.fallback=fallback end
+  if not already and not GREEDLootDB.muteRoll and PlaySoundFile then pcall(PlaySoundFile,"Interface\\AddOns\\GREED_LootCouncil\\Sounds\\LootChime.wav","Master") end
  end
 end
