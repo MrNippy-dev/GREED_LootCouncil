@@ -40,12 +40,12 @@ local content=CreateFrame("Frame",nil,scroll); content:SetSize(620,1); scroll:Se
 local rows={}
 local damageTab,healingTab
 local empty=label(f,"No encounter data yet",0,0); empty:ClearAllPoints(); empty:SetPoint("CENTER",f,"CENTER",0,-35); empty:SetTextColor(.65,.66,.69)
-local footer=label(f,"Developed by Mr Nippy",16,-493); footer:SetTextColor(.55,.56,.59)
+local footer=label(f,"Developed by Mr Nippy",16,-493); footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,14); footer:SetTextColor(.55,.56,.59)
 local header=label(f,"PLAYER",24,-153); header:SetTextColor(.72,.65,.49)
-local metric=label(f,"TOTAL  /  PER SECOND",480,-153); metric:SetTextColor(.72,.65,.49)
+local metric=label(f,"TOTAL  /  PER SECOND",480,-153); metric:ClearAllPoints(); metric:SetPoint("TOPRIGHT",-32,-153); metric:SetTextColor(.72,.65,.49)
 local function render()
  local hist=history(); local e=demo or (selected==0 and current or hist[selected])
- if not e then encounter:SetText("No active encounter"); summary:SetText("Waiting for boss encounter events."); else
+ if not e then encounter:SetText("No active encounter"); summary:SetText("Live tracking unavailable - use Blizzard Damage Meter."); else
  encounter:SetText(e.name.." - "..(e.result or "In progress"))
  local duration=math.max(1,e.duration or (GetTime()-e.started))
  local d,h=0,0; for _,v in pairs(e.players) do d=d+v.damage; h=h+v.healing end
@@ -59,12 +59,12 @@ local function render()
  for i,v in ipairs(data) do
   local r=rows[i]
   if not r then
-   r=CreateFrame("StatusBar",nil,content); r:SetSize(620,26); r:SetPoint("TOPLEFT",0,-(i-1)*29); r:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+   r=CreateFrame("StatusBar",nil,content); r:SetSize(content:GetWidth(),26); r:SetPoint("TOPLEFT",0,-(i-1)*29); r:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
    r.bg=r:CreateTexture(nil,"BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(.13,.14,.17,1)
    r.name=label(r,"",8,-6); r.name:SetTextColor(1,1,1)
    r.value=r:CreateFontString(nil,"OVERLAY","GameFontHighlight"); r.value:SetPoint("RIGHT",-8,0); rows[i]=r
   end
-  local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[v.class]; r:SetStatusBarColor(c and c.r or .79,c and c.g or .64,c and c.b or .39,.65)
+  r:SetWidth(content:GetWidth()); local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[v.class]; r:SetStatusBarColor(c and c.r or .79,c and c.g or .64,c and c.b or .39,.65)
   r:SetMinMaxValues(0,data[1][mode]); r:SetValue(v[mode]); r.name:SetText(i..". "..v.name)
   r.value:SetText(string.format("%d   |   %.1f /s",v[mode],v[mode]/math.max(1,e.duration or GetTime()-e.started))); r:Show()
  end
@@ -96,29 +96,12 @@ local function finish(result)
  local h=history(); h[#h+1]=current; while #h>100 do table.remove(h,1) end
  current=nil; selected=#h; if f:IsShown() then render() end
 end
-local ev=CreateFrame("Frame")
-for _,e in ipairs({"ENCOUNTER_START","ENCOUNTER_END","COMBAT_LOG_EVENT_UNFILTERED","GROUP_ROSTER_UPDATE","UNIT_PET","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT"}) do pcall(ev.RegisterEvent,ev,e) end
-local function combat(...)
- local _,sub,_,sg,_,_,_,dg,_,_,_,a,b,c,d,e=...
- if not current then return end
- if sub=="SPELL_SUMMON" and roster[sg] then pets[dg]=sg; return end
- local owner=pets[sg] or sg; local member=roster[owner]; if not member then return end
- local amount,kind
- if sub=="SWING_DAMAGE" then amount=math.max(0,(tonumber(a) or 0)-math.max(0,tonumber(b) or 0)); kind="damage"
- elseif sub=="SPELL_DAMAGE" or sub=="SPELL_PERIODIC_DAMAGE" or sub=="RANGE_DAMAGE" then amount=math.max(0,(tonumber(d) or 0)-math.max(0,tonumber(e) or 0)); kind="damage"
- elseif sub=="SPELL_HEAL" or sub=="SPELL_PERIODIC_HEAL" then amount=math.max(0,(tonumber(d) or 0)-math.max(0,tonumber(e) or 0)); kind="healing" end
- if not kind or amount<=0 then return end
- if kind=="damage" and (roster[dg] or pets[dg]) then return end
- if kind=="healing" and not (roster[dg] or pets[dg]) then return end
- local v=current.players[owner]; if not v then v={name=member.name,class=member.class,damage=0,healing=0}; current.players[owner]=v end
- v[kind]=v[kind]+amount
-end
-ev:SetScript("OnEvent",function(_,event,...)
- if event=="ENCOUNTER_START" then demo=nil; local id,name=...; if current then finish("Interrupted") end; scan(); current={id=id,name=name or "Boss",started=GetTime(),date=time(),players={}}; selected=0
- elseif event=="ENCOUNTER_END" then local id,_,_,_,success=...; if current and current.id==id then finish(success==1 and "Defeated" or "Wipe") end
- elseif event=="COMBAT_LOG_EVENT_UNFILTERED" then if current then if CombatLogGetCurrentEventInfo then combat(CombatLogGetCurrentEventInfo()) else combat(...) end end
- elseif event=="PLAYER_LOGOUT" then if current then finish("Interrupted") end
- else scan() end
-end)
+f:SetResizable(true)
+if f.SetResizeBounds then f:SetResizeBounds(680,360,1200,900) else f:SetMinResize(680,360); f:SetMaxResize(1200,900) end
+local grip=CreateFrame("Button",nil,f); grip:SetSize(22,22); grip:SetPoint("BOTTOMRIGHT",-3,3)
+local gt=grip:CreateTexture(nil,"ARTWORK"); gt:SetAllPoints(); gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+grip:SetScript("OnMouseDown",function(_,key) if key=="LeftButton" then f:StartSizing("BOTTOMRIGHT") end end)
+grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing() end)
+f:SetScript("OnSizeChanged",function(self,w,h) content:SetWidth(math.max(1,w-60)); render() end)
 local elapsed=0
 f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=.25 then elapsed=0; if demo and not demo.duration then local seconds=math.min(20,GetTime()-demo.started); for _,v in pairs(demo.players) do v.damage=math.floor(v.dps*seconds); v.healing=math.floor(v.hps*seconds) end; if seconds>=20 then demo.duration=20; demo.result="Simulated kill" end end; render() end end)

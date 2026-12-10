@@ -173,6 +173,7 @@ local ballots={}
 local liveCouncil={}
 local prefix="GREEDLC"
 local function send(payload)
+ if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then return end
  if C_ChatInfo and C_ChatInfo.SendAddonMessage and groupChannel() and #payload<=240 then C_ChatInfo.SendAddonMessage(prefix,payload,groupChannel()) end
 end
 local function short(n) return n and Ambiguate(n,"none") end
@@ -200,7 +201,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.9.2"
+local version="0.9.3"
 local active=false
 local test=false
 local refresh
