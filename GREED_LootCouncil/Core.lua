@@ -201,7 +201,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="0.9.7"
+local version="0.9.8"
 local active=false
 local test=false
 local refresh
@@ -251,12 +251,16 @@ local function enqueue(name)
  for _,q in ipairs(queue) do if q.name==name then return end end
  queue[#queue+1]={name=name,link=sessionLink,session=sessionID,store=gear}; gear[name]="Queued"
 end
+local function scrollResponses(self,delta)
+ offset=offset-delta*3; refresh()
+end
+body:EnableMouseWheel(true); body:SetScript("OnMouseWheel",scrollResponses)
 refresh=function()
  local names={}
  for name in pairs(responses) do names[#names+1]=name end
  table.sort(names,function(a,b) local rank={["++"]=1,["+"]=2,["OS"]=3,["-"]=4}; local x,y=rank[responses[a]] or 5,rank[responses[b]] or 5; if x==y then return a<b end return x<y end)
  local count=pageSize()
- offset=math.max(0,math.min(math.floor(offset/count)*count,math.floor(math.max(0,#names-1)/count)*count))
+ offset=math.max(0,math.min(offset,math.max(0,#names-count)))
  for i=count+1,#rows do rows[i]:Hide() end
  for i=1,count do
   if not rows[i] then
@@ -287,6 +291,9 @@ refresh=function()
     end)
     b.gearParts[k]=part
    end
+   b:EnableMouseWheel(true); b:SetScript("OnMouseWheel",scrollResponses)
+   b.requestHover:EnableMouseWheel(true); b.requestHover:SetScript("OnMouseWheel",scrollResponses)
+   for _,part in ipairs(b.gearParts) do part:EnableMouseWheel(true); part:SetScript("OnMouseWheel",scrollResponses) end
    rows[i]=b
    b:SetWidth(f:GetWidth()-270)
    b.cols[3]:SetWidth(f:GetWidth()-760)
@@ -329,7 +336,7 @@ refresh=function()
  comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..(sessionLink or item:GetText())..(duplicate(selected) and "\nAlready equipped" or "")) or "Select a candidate to compare equipment")
  local texture=lootIcon(item:GetText()); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
  if updateRollUI then updateRollUI() end
- status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses")
+ status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses"..(#names>count and ("  |  "..(offset+1).."-"..math.min(offset+count,#names).." / "..#names) or ""))
 end
 local function announce()
  if active and not test then print("GREED: Finish the current item first."); return end
