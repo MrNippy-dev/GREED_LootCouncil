@@ -1,0 +1,36 @@
+name: GREED release tag
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: greed-release-tag
+  cancel-in-progress: false
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag addon version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^## Version: *//p' GREED_LootCouncil.toc | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cmp GREED_LootCouncil.toc GREED_LootCouncil/GREED_LootCouncil.toc
+          cmp Core.lua GREED_LootCouncil/Core.lua
+          cmp RaidStats.lua GREED_LootCouncil/RaidStats.lua
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
+            echo "Version already tagged"
+            exit 0
+          else
+            status=$?
+            [[ "$status" == 2 ]]
+          fi
+          git tag "$tag"
+          git push origin "refs/tags/$tag"
