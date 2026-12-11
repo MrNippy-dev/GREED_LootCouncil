@@ -212,7 +212,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.1.0"
+local version="1.1.1"
 local active=false
 local test=false
 local refresh
@@ -470,8 +470,8 @@ do
  input:SetScript("OnEscapePressed",function() panel:Hide() end); input:SetScript("OnEnterPressed",broadcast); panel:Hide()
  local launch=button(f,"Announcement",0,0,145,function() if not isMaster() then return end; input:SetText(""); panel:Show(); input:SetFocus() end)
  launch:ClearAllPoints(); launch:SetPoint("TOPRIGHT",f,"TOPRIGHT",-85,-10); launch:Hide()
- function raidAnnouncement.toggle() if not isMaster() then return end; f:Show(); launch:SetShown(not launch:IsShown()) end
- function raidAnnouncement.permissions() if not isMaster() then launch:Hide(); panel:Hide() end end
+ function raidAnnouncement.toggle() if not isMaster() then return end; GREEDLootDB.broadcastUnlocked=GREEDLootDB.broadcastUnlocked or {}; GREEDLootDB.broadcastUnlocked[nameKey(UnitName("player"))]=true; f:Show(); launch:Show() end
+ function raidAnnouncement.permissions() local allowed=isMaster() and GREEDLootDB and GREEDLootDB.broadcastUnlocked and GREEDLootDB.broadcastUnlocked[nameKey(UnitName("player"))]; launch:SetShown(not not allowed); if not allowed then panel:Hide() end end
 end
 local function authorized(sender)
  return isAdminName(sender)
@@ -548,6 +548,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   f:SetScale(GREEDLootDB.scale or 1)
   f:SetSize(math.max(1140,math.min(1600,tonumber(GREEDLootDB.width) or 1140)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
+  raidAnnouncement.permissions()
  elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LOOT_METHOD_CHANGED" then
   permissions()
   if active and not test and not authorized(host) then clearLoot() end
@@ -884,7 +885,8 @@ local feedback=label(notice,"Optional note above",10,-125); feedback:SetTextColo
 for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-"}}) do
  local token=choice[2]
  button(notice,choice[1],8+(i-1)*85,-90,80,function()
-  if not active or test or notice.link~=sessionLink or not groupChannel() or not host or not raidUnit(host) then feedback:SetText("Roll no longer active"); return end
+  if not active or test or notice.link~=sessionLink or not host then feedback:SetText("Roll no longer active"); return end
+  if not groupChannel() then feedback:SetText("Join the loot group first"); return end
   if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then feedback:SetText("Chat unavailable right now"); return end
   local extra=note:GetText():gsub("[%c|]"," "); local msg=token
   if (token=="+" or token=="++") and extra~="" then msg=msg.." "..extra end
