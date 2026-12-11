@@ -182,9 +182,10 @@ local sessionID
 local ballots={}
 local liveCouncil={}
 local prefix="GREEDLC"
-local function send(payload)
+local function send(payload, destination)
  if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then return end
- if C_ChatInfo and C_ChatInfo.SendAddonMessage and groupChannel() and #payload<=240 then C_ChatInfo.SendAddonMessage(prefix,payload,groupChannel()) end
+ local dest=destination or groupChannel()
+ if C_ChatInfo and C_ChatInfo.SendAddonMessage and dest and #payload<=240 then local ok,result=pcall(C_ChatInfo.SendAddonMessage,prefix,payload,dest); return ok and result~=false end
 end
 local function short(n) return n and Ambiguate(n,"none") end
 local function mine() return UnitName("player") end
@@ -211,7 +212,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.0.0"
+local version="1.1.0"
 local active=false
 local test=false
 local refresh
@@ -454,16 +455,16 @@ do
  banner:SetScript("OnUpdate",function(self) local remaining=self.untilTime-GetTime(); if remaining<=0 then self:Hide() else local a=math.max(0,math.min(1,(GetTime()-self.startTime)/1,remaining/1.5)); self:SetAlpha(a*a*(3-2*a)) end end)
  local panel=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); panel:SetSize(490,170); panel:SetPoint("CENTER"); panel:SetFrameStrata("DIALOG"); panel:EnableMouse(true)
  panel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); panel:SetBackdropColor(.08,.09,.11,1); panel:SetBackdropBorderColor(.79,.64,.39,1)
- label(panel,"GREED Raid Announcement",16,-14):SetTextColor(.92,.74,.43)
+ label(panel,"GREED Guild Announcement",16,-14):SetTextColor(.92,.74,.43)
  local input=CreateFrame("EditBox",nil,panel,"InputBoxTemplate"); input:SetSize(450,30); input:SetPoint("TOPLEFT",20,-62); input:SetAutoFocus(false); input:SetMaxLetters(180)
  local lastSent=-10; local serial=0
  local function broadcast()
   if not isMaster() then panel:Hide(); return end
   local value=clean(input:GetText()); if value=="" or #value>180 then print("GREED: Enter a message of up to 180 bytes."); return end
-  if not groupChannel() then print("GREED: Join a party or raid first."); return end
+  if not IsInGuild() then print("GREED: Join a guild first."); return end
   if GetTime()-lastSent<3 then print("GREED: Wait before sending another announcement."); return end
   lastSent=GetTime(); serial=serial+1; local id=tostring(time()).."-"..serial
-  send("ANNOUNCE\t"..id.."\t"..value); raidAnnouncement.show(UnitName("player"),id,value); panel:Hide()
+  if not send("ANNOUNCE\t"..id.."\t"..value,"GUILD") then print("GREED: Announcement unavailable right now."); return end; raidAnnouncement.show(UnitName("player"),id,value); panel:Hide()
  end
  button(panel,"Broadcast",16,-116,145,broadcast); button(panel,"Cancel",174,-116,100,function() panel:Hide() end)
  input:SetScript("OnEscapePressed",function() panel:Hide() end); input:SetScript("OnEnterPressed",broadcast); panel:Hide()
@@ -552,9 +553,11 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   if active and not test and not authorized(host) then clearLoot() end
   if not IsInGroup() and not test and active then clearLoot() end
  elseif event=="CHAT_MSG_ADDON" then
-  if msg~=prefix or (channel~="RAID" and channel~="PARTY") or type(sender)~="string" or type(author)~="string" then return end
+  if msg~=prefix or (channel~="RAID" and channel~="PARTY" and channel~="GUILD") or type(sender)~="string" or type(author)~="string" then return end
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
-  if op=="ANNOUNCE" then if raidUnit(author) and authorized(author) then raidAnnouncement.show(author,id,data) end; return end
+  if not op then return end
+  if op=="ANNOUNCE" then if (channel=="GUILD" or raidUnit(author)) and authorized(author) then raidAnnouncement.show(author,id,data) end; return end
+  if channel=="GUILD" then return end
   if op=="VERSION_QUERY" then if raidUnit(author) and not isMe(author) then send("VERSION_REPLY\t0\t"..version) end; return end
   if op=="VERSION_REPLY" then if raidUnit(author) and data:match("^%d+%.%d+%.%d+$") then versions[UnitName(raidUnit(author))]=data end; return end
   if op=="ADMIN" and ownerName(author) then
@@ -872,7 +875,24 @@ local hint=label(preview,"Hover to inspect",0,0)
 hint:ClearAllPoints(); hint:SetPoint("BOTTOM",0,14); hint:SetTextColor(.65,.68,.73)
 preview:SetScript("OnEnter",function(self) showGearTip(self,self.link) end)
 preview:SetScript("OnLeave",function(self) if not self.pinned then gearTip:Hide() end end)
-local notice=rollCard(UIParent,260,52); notice:SetFrameStrata("HIGH"); launcher.notice=notice
+local notice=rollCard(UIParent,350,146); notice:SetFrameStrata("HIGH"); launcher.notice=notice
+notice.pic:ClearAllPoints(); notice.pic:SetPoint("TOPLEFT",10,-10); notice.pic:SetSize(40,40)
+notice.title:ClearAllPoints(); notice.title:SetPoint("TOPLEFT",60,-9)
+notice.name:ClearAllPoints(); notice.name:SetPoint("TOPLEFT",60,-30); notice.name:SetWidth(280)
+local note=CreateFrame("EditBox",nil,notice,"InputBoxTemplate"); note:SetSize(310,24); note:SetPoint("TOPLEFT",20,-60); note:SetAutoFocus(false); note:SetMaxLetters(80)
+local feedback=label(notice,"Optional note above",10,-125); feedback:SetTextColor(.65,.68,.73)
+for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-"}}) do
+ local token=choice[2]
+ button(notice,choice[1],8+(i-1)*85,-90,80,function()
+  if not active or test or notice.link~=sessionLink or not groupChannel() or not host or not raidUnit(host) then feedback:SetText("Roll no longer active"); return end
+  if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then feedback:SetText("Chat unavailable right now"); return end
+  local extra=note:GetText():gsub("[%c|]"," "); local msg=token
+  if (token=="+" or token=="++") and extra~="" then msg=msg.." "..extra end
+  local ok=pcall(SendChatMessage,msg,groupChannel()); if not ok then feedback:SetText("Unable to send response"); return end
+  if token~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(sessionLink),groupChannel()) end
+  note:ClearFocus(); feedback:SetText("Requested: "..choice[1].." (click to change)")
+ end)
+end
 local lastRoll
 local sounded={}
 local function fillCard(b,link,title)
@@ -891,7 +911,7 @@ updateRollUI=function()
  fillCard(preview,link,"Currently rolling"); preview:Show()
  local key=(sessionID or tostring(host))..link
  if key~=lastRoll then
-  lastRoll=key; fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
+  lastRoll=key; note:SetText(""); feedback:SetText("Optional note above (Upgrade / BiS)"); fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
   local soundKey=sessionID and (short(host)..":"..sessionID) or nil
   local fallback=short(host)..":"..link
   local already=(soundKey and sounded[soundKey]) or (sounded.fallback==fallback)
