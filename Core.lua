@@ -212,7 +212,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.1.2"
+local version="1.1.3"
 local active=false
 local test=false
 local refresh
@@ -884,7 +884,7 @@ local note=CreateFrame("EditBox",nil,notice,"InputBoxTemplate"); note:SetSize(31
 local noteHint=note:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); noteHint:SetPoint("LEFT",note,"LEFT",5,0); noteHint:SetText("Optional note..."); noteHint:SetTextColor(.55,.56,.59)
 local function updateNoteHint() noteHint:SetShown(note:GetText()=="" and not note:HasFocus()) end
 note:HookScript("OnTextChanged",updateNoteHint); note:HookScript("OnEditFocusGained",updateNoteHint); note:HookScript("OnEditFocusLost",updateNoteHint); note:HookScript("OnShow",updateNoteHint); updateNoteHint()
-local feedback=label(notice,"Optional note above",10,-125); feedback:SetTextColor(.65,.68,.73)
+local feedback=label(notice,"",10,-125); feedback:SetTextColor(.65,.68,.73)
 for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-"}}) do
  local token=choice[2]
  button(notice,choice[1],8+(i-1)*85,-90,80,function()
@@ -916,7 +916,7 @@ updateRollUI=function()
  fillCard(preview,link,"Currently rolling"); preview:Show()
  local key=(sessionID or tostring(host))..link
  if key~=lastRoll then
-  lastRoll=key; note:SetText(""); feedback:SetText("Optional note above (Upgrade / BiS)"); fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
+  lastRoll=key; note:SetText(""); feedback:SetText(""); fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
   local soundKey=sessionID and (short(host)..":"..sessionID) or nil
   local fallback=short(host)..":"..link
   local already=(soundKey and sounded[soundKey]) or (sounded.fallback==fallback)
