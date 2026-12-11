@@ -222,7 +222,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.1.6"
+local version="1.1.7"
 local active=false
 local test=false
 local refresh
@@ -861,6 +861,16 @@ launcherEvents:SetScript("OnEvent",function(self,event,name)
  end
  self:UnregisterEvent("ADDON_LOADED")
 end)
+local function updateLauncherVisibility()
+ local inside=IsInInstance()
+ launcher:SetShown(inside==true)
+ if not inside and GameTooltip:GetOwner()==launcher then GameTooltip:Hide() end
+end
+local visibilityEvents=CreateFrame("Frame")
+visibilityEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+visibilityEvents:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+visibilityEvents:SetScript("OnEvent",updateLauncherVisibility)
+launcher:Hide()
 
 -- Current roll preview and launcher notification.
 local function rollCard(parent,w,h)
