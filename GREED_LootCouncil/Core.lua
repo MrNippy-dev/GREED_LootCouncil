@@ -212,7 +212,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.1.1"
+local version="1.1.2"
 local active=false
 local test=false
 local refresh
@@ -881,6 +881,9 @@ notice.pic:ClearAllPoints(); notice.pic:SetPoint("TOPLEFT",10,-10); notice.pic:S
 notice.title:ClearAllPoints(); notice.title:SetPoint("TOPLEFT",60,-9)
 notice.name:ClearAllPoints(); notice.name:SetPoint("TOPLEFT",60,-30); notice.name:SetWidth(280)
 local note=CreateFrame("EditBox",nil,notice,"InputBoxTemplate"); note:SetSize(310,24); note:SetPoint("TOPLEFT",20,-60); note:SetAutoFocus(false); note:SetMaxLetters(80)
+local noteHint=note:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); noteHint:SetPoint("LEFT",note,"LEFT",5,0); noteHint:SetText("Optional note..."); noteHint:SetTextColor(.55,.56,.59)
+local function updateNoteHint() noteHint:SetShown(note:GetText()=="" and not note:HasFocus()) end
+note:HookScript("OnTextChanged",updateNoteHint); note:HookScript("OnEditFocusGained",updateNoteHint); note:HookScript("OnEditFocusLost",updateNoteHint); note:HookScript("OnShow",updateNoteHint); updateNoteHint()
 local feedback=label(notice,"Optional note above",10,-125); feedback:SetTextColor(.65,.68,.73)
 for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-"}}) do
  local token=choice[2]
