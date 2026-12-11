@@ -49,7 +49,7 @@ local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate"); gree
 local content=CreateFrame("Frame",nil,scroll); content:SetSize(620,1); scroll:SetScrollChild(content)
 local rows={}
 local damageTab,healingTab
-local empty=label(f,"No encounter data yet",0,0); empty:ClearAllPoints(); empty:SetPoint("CENTER",f,"CENTER",0,-35); empty:SetTextColor(.65,.66,.69)
+local empty=label(f,"No recorded boss encounters",0,0); empty:ClearAllPoints(); empty:SetPoint("CENTER",f,"CENTER",0,-35); empty:SetTextColor(.65,.66,.69)
 local footer=label(f,"Developed by Mr Nippy",16,-493); footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,14); footer:SetTextColor(.55,.56,.59)
 local header=label(f,"PLAYER",24,-153); header:SetTextColor(.72,.65,.49)
 local metric=label(f,"TOTAL  /  PER SECOND",480,-153); metric:ClearAllPoints(); metric:SetPoint("TOPRIGHT",-32,-153); metric:SetTextColor(.72,.65,.49)
@@ -59,6 +59,9 @@ local function field(t,k) if plain(t) and type(t)=="table" then local v=t[k]; if
 local function number(t,k) local v=field(t,k); if type(v)=="number" then return v end end
 local function allowed() return not InCombatLockdown() and not UnitAffectingCombat("player") and C_DamageMeter end
 local sessions={}
+local bossSessions, knownSessions, pending = {}, {}, {}
+local activeBoss
+local function bossKey(name) return type(name)=="string" and name:lower():gsub("%s+", " "):match("^%s*(.-)%s*$") or nil end
 local function compact(n)
  local divisor,suffix=1,""
  if n>=1e9 then divisor,suffix=1e9,"B" elseif n>=1e6 then divisor,suffix=1e6,"M" elseif n>=1000 then divisor,suffix=1000,"K" end
@@ -72,12 +75,34 @@ local function refreshNative()
  local ok,list=pcall(C_DamageMeter.GetAvailableCombatSessions)
  if not ok or not plain(list) or type(list)~="table" then current=nil; return end
  sessions={}
- for _,v in ipairs(list) do local id=number(v,"sessionID"); if id then sessions[#sessions+1]={id=id,name=field(v,"name") or ("Session "..id)} end end
+ local available={}
+ for _,v in ipairs(list) do
+  local id,name=number(v,"sessionID"),field(v,"name")
+  if id and type(name)=="string" then available[#available+1]={id=id,name=name} end
+ end
+ for i=#pending,1,-1 do
+  local fight=pending[i]
+  for j=#available,1,-1 do
+   local v=available[j]
+   if not fight.before[v.id] and not bossSessions[v.id] and bossKey(v.name)==bossKey(fight.name) then
+    bossSessions[v.id]={name=v.name,result=fight.result}; table.remove(pending,i); break
+   end
+  end
+  if pending[i]==fight and GetTime()-fight.ended>30 then table.remove(pending,i) end
+ end
+ knownSessions={}
+ local retained={}
+ for _,v in ipairs(available) do
+  knownSessions[v.id]=true
+  local boss=bossSessions[v.id]
+  if boss and boss.name==v.name then retained[v.id]=boss; sessions[#sessions+1]=v end
+ end
+ bossSessions=retained
  local item
  for _,v in ipairs(sessions) do if v.id==selected then item=v; break end end
  if not item then item=sessions[#sessions]; selected=item and item.id or nil end
  if not item then current=nil; return end
- local e={name=item.name,result="Blizzard session",duration=1,players={},native=true,id=item.id}
+ local e={name=item.name,result=bossSessions[item.id].result,duration=1,players={},native=true,id=item.id}
  for _,kind in ipairs({"damage","healing"}) do
   local ok,session=pcall(C_DamageMeter.GetCombatSessionFromID,item.id,kind=="damage" and 0 or 2)
   local sources=ok and field(session,"combatSources")
@@ -181,7 +206,7 @@ picker=button("Select encounter",16,-70,440,function()
  for i=#sessions,1,-1 do
   local item=sessions[i]; local index=#sessions-i+1; local r=choices[index]
   if not r then r=button("",0,0,400,function(self) selected=self.sessionID; menu:Hide(); detail:Hide(); GameTooltip:Hide(); refreshNative(); scroll:SetVerticalScroll(0); render() end); r:SetParent(mc); r:ClearAllPoints(); r:SetPoint("TOPLEFT",0,-(index-1)*30); choices[index]=r end
-  r.sessionID=item.id; r.caption:SetText(item.name.."  (#"..item.id..")"); r:Show()
+  r.sessionID=item.id; r.caption:SetText(item.name.." - "..bossSessions[item.id].result.."  (#"..item.id..")"); r:Show()
  end
  mc:SetHeight(math.max(1,#sessions*30)); menu:SetHeight(math.min(250,math.max(42,#sessions*30+12))); ms:SetVerticalScroll(0)
  if #sessions>0 and allowed() then menu:Show() end
@@ -206,6 +231,27 @@ for i=1,3 do local gt=grip:CreateTexture(nil,"OVERLAY"); gt:SetColorTexture(.79,
 grip:SetScript("OnMouseDown",function(_,key) if key=="LeftButton" then f:StartSizing("BOTTOMRIGHT") end end)
 grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing() end); grip:SetScript("OnHide",function() f:StopMovingOrSizing() end)
 f:SetScript("OnSizeChanged",function(self,w,h) content:SetWidth(math.max(1,w-60)); render() end)
-local guard=CreateFrame("Frame"); guard:RegisterEvent("PLAYER_REGEN_DISABLED"); guard:SetScript("OnEvent",function() current=nil; menu:Hide(); detail:Hide(); GameTooltip:Hide(); if f:IsShown() then render() end end)
+local guard=CreateFrame("Frame")
+for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ENCOUNTER_START","ENCOUNTER_END"}) do guard:RegisterEvent(event) end
+guard:SetScript("OnEvent",function(_,event,id,name,difficulty,size,success)
+ if event=="ENCOUNTER_START" then
+  local before={}; for k in pairs(knownSessions) do before[k]=true end
+  activeBoss={id=id,name=name,before=before}
+ elseif event=="ENCOUNTER_END" then
+  if activeBoss and activeBoss.id==id then
+   activeBoss.result=success==1 and "Kill" or "Wipe"; activeBoss.ended=GetTime()
+   pending[#pending+1]=activeBoss; activeBoss=nil
+  end
+ elseif event=="PLAYER_REGEN_DISABLED" then
+  current=nil; menu:Hide(); detail:Hide(); GameTooltip:Hide(); if f:IsShown() then render() end
+ else
+  refreshNative(); if f:IsShown() then render() end
+ end
+end)
+local poll=0
+guard:SetScript("OnUpdate",function(_,dt)
+ poll=poll+dt
+ if poll>=1 then poll=0; if allowed() then refreshNative(); if f:IsShown() then render() end end end
+end)
 local elapsed=0
-f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=1 then elapsed=0; refreshNative(); render() end end)
+
