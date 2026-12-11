@@ -156,13 +156,23 @@ for i,h in ipairs(headers) do headerLabels[i]=label(body,h[1],h[2],-78); headerL
 local function groupChannel()
  if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
 end
+local function identityKey(name)
+ local k=nameKey(name)
+ if k=="nippy cleric" then return "nippy" end
+ if k=="singorn nugtusk" then return "singorn" end
+ return k
+end
 local function raidUnit(name)
- if not name then return end
- for i=1,GetNumGroupMembers() do
-  local u=IsInRaid() and ("raid"..i) or (i==GetNumGroupMembers() and "player" or "party"..i)
-  local n,realm=UnitFullName(u)
-  local roster=IsInRaid() and GetRaidRosterInfo(i)
-  if name==roster or name==n or (n and name==n.."-"..(realm or "")) or (n and Ambiguate(name,"none")==Ambiguate(n,"none")) then return u end
+ local key=identityKey(name); if not key then return end
+ local function matches(u,roster)
+  if not UnitExists(u) then return false end
+  return identityKey(UnitName(u))==key or (UnitFullName and identityKey(UnitFullName(u))==key) or identityKey(roster)==key
+ end
+ if matches("player") then return "player" end
+ if IsInRaid() then
+  for i=1,GetNumGroupMembers() do local u="raid"..i; if matches(u,GetRaidRosterInfo(i)) then return u end end
+ else
+  for i=1,GetNumSubgroupMembers() do local u="party"..i; if matches(u) then return u end end
  end
 end
 local function classFor(name)
@@ -187,9 +197,9 @@ local function send(payload, destination)
  local dest=destination or groupChannel()
  if C_ChatInfo and C_ChatInfo.SendAddonMessage and dest and #payload<=240 then local ok,result=pcall(C_ChatInfo.SendAddonMessage,prefix,payload,dest); return ok and result~=false end
 end
-local function short(n) return n and Ambiguate(n,"none") end
+local function short(n) return identityKey(n) end
 local function mine() return UnitName("player") end
-local function isMe(name) local u=raidUnit(name); return (u and UnitIsUnit(u,"player")) or short(name)==short(mine()) end
+local function isMe(name) local key=identityKey(name); return key~=nil and key==identityKey(mine()) end
 local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18},INVTYPE_THROWN={18},INVTYPE_RELIC={18},INVTYPE_BODY={4},INVTYPE_TABARD={19}}
 local function slotsFor(link)
@@ -212,7 +222,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.1.3"
+local version="1.1.4"
 local active=false
 local test=false
 local refresh
@@ -505,6 +515,7 @@ events:SetScript("OnUpdate",function()
  if gear[q.name] and gear[q.name]:find("|Hitem:",1,true) and not (q.retried and gear[q.name]:find("Not returned",1,true)) then return end
  local u=raidUnit(q.name)
  if not u or not UnitExists(u) then gear[q.name]="Player not found"; refresh(); return end
+ if UnitIsUnit(u,"player") then gear[q.name]=equipped(sessionLink); refresh(); return end
  if not CanInspect or not NotifyInspect then gear[q.name]="Inspect unavailable"; refresh(); return end
  local canOK,can=pcall(CanInspect,u)
  if not canOK or not can then gear[q.name]="Client denied inspect"; refresh(); return end
