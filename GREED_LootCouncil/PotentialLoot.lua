@@ -107,19 +107,32 @@ local toggle=button("Journal loot",590,-110,150,function(self) journalOnly=not j
 wishButton=button("My wishlist",760,-65,180,function() wishlistOnly=not wishlistOnly; refresh() end)
 local status=label(f,"",500,-75,"GameFontHighlightSmall")
 local lootTitle=label(f,"RAID LOOT",290,-150); lootTitle:SetTextColor(.79,.64,.39)
+local function itemIcon(id,item)
+ local icon
+ if C_Item and C_Item.GetItemIconByID then icon=C_Item.GetItemIconByID(id) end
+ if not icon and GetItemIcon then icon=GetItemIcon(id) end
+ if not icon and GetItemInfoInstant then icon=select(5,GetItemInfoInstant(id)) end
+ if not icon and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+ if not icon and GetItemInfo then GetItemInfo(id) end
+ return icon or (item.icon~=0 and item.icon) or 134400
+end
 local rows={}
 for i=1,10 do
  local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(320,64); b:SetPoint("TOPLEFT",290+((i-1)%2)*330,-178-math.floor((i-1)/2)*70)
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"}); b:SetBackdropColor(.13,.14,.17,1)
  b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetSize(40,40); b.icon:SetPoint("LEFT",8,0)
- b.itemName=label(b,"",56,-8); b.itemName:SetWidth(225); b.itemName:SetJustifyH("LEFT")
- b.source=label(b,"",56,-26,"GameFontHighlightSmall"); b.source:SetWidth(225); b.source:SetJustifyH("LEFT")
- b.slot=label(b,"",56,-44,"GameFontHighlightSmall"); b.slot:SetWidth(175); b.slot:SetJustifyH("LEFT")
- b.rate=label(b,"",235,-44,"GameFontHighlightSmall")
- b.star=label(b,"",292,-8,"GameFontNormalLarge"); b.star:SetTextColor(.92,.78,.52)
- b:SetScript("OnEnter",function(self) if not self.id then return end; self:SetBackdropColor(.23,.20,.15,1); GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:"..self.id); GameTooltip:AddLine(wishlist()[self.id] and "Click to remove from wishlist" or "Click to add to wishlist",.92,.78,.52); GameTooltip:Show() end)
+ b.itemName=label(b,"",56,-8); b.itemName:SetWidth(255); b.itemName:SetJustifyH("LEFT")
+ b.source=label(b,"",56,-26,"GameFontHighlightSmall"); b.source:SetWidth(255); b.source:SetJustifyH("LEFT")
+ b.slot=label(b,"",56,-44,"GameFontHighlightSmall"); b.slot:SetWidth(135); b.slot:SetJustifyH("LEFT")
+ b.wish=CreateFrame("Button",nil,b,"BackdropTemplate"); b.wish:SetSize(118,23); b.wish:SetPoint("BOTTOMRIGHT",-6,5)
+ b.wish:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+ local wt=b.wish:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); wt:SetPoint("CENTER"); b.wish:SetFontString(wt)
+ b.wish:SetScript("OnClick",function() if b.id then local list=wishlist(); if list[b.id] then list[b.id]=nil else list[b.id]={added=time()} end; GameTooltip:Hide(); if wishlistOnly then refresh() else updateWishButton(); render() end end end)
+ b.wish:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText(b.id and wishlist()[b.id] and "Remove from wishlist" or "Add to wishlist"); GameTooltip:Show() end)
+ b.wish:SetScript("OnLeave",function() GameTooltip:Hide() end)
+ b:SetScript("OnEnter",function(self) if not self.id then return end; self:SetBackdropColor(.23,.20,.15,1); GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:"..self.id); GameTooltip:AddLine("Shift-click to link",.92,.78,.52); GameTooltip:Show() end)
  b:SetScript("OnLeave",function(self) self:SetBackdropColor(.13,.14,.17,1); GameTooltip:Hide() end)
- b:SetScript("OnClick",function(self) if not self.id then return end; if IsShiftKeyDown() then local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo; if get then local _,link=get(self.id); if link then if not ChatEdit_InsertLink or not ChatEdit_InsertLink(link) then if ChatFrame_OpenChat then ChatFrame_OpenChat(link) end end end end; return end; local list=wishlist(); if list[self.id] then list[self.id]=nil else list[self.id]={added=time()} end; GameTooltip:Hide(); if wishlistOnly then refresh() else updateWishButton(); render() end end)
+ b:SetScript("OnClick",function(self) if not self.id then return end; if IsShiftKeyDown() then local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo; if get then local _,link=get(self.id); if link then if not ChatEdit_InsertLink or not ChatEdit_InsertLink(link) then if ChatFrame_OpenChat then ChatFrame_OpenChat(link) end end end end; return end end)
  rows[i]=b
 end
 local pager=label(f,"",600,-566)
@@ -127,9 +140,9 @@ render=function()
  for i,b in ipairs(rows) do
   local v=results[offset+i]; b:SetShown(v~=nil)
   if v then
-   b.id=v.id; b.star:SetText(wishlist()[v.id] and "*" or "+"); b.icon:SetTexture(v.item.icon or 134400); b.itemName:SetText(v.item.name or ("Item "..v.id))
+   b.id=v.id; local saved=wishlist()[v.id]; b.wish:SetText(saved and "Remove wish" or "+ Add to wishlist"); b.wish:SetBackdropColor(saved and .30 or .13,saved and .24 or .14,saved and .15 or .17,1); b.wish:SetBackdropBorderColor(.65,.52,.30,1); b.wish:GetFontString():SetTextColor(.92,.78,.52); b.icon:SetTexture(itemIcon(v.id,v.item)); if not b.icon:GetTexture() then b.icon:SetTexture(134400) end; b.itemName:SetText(v.item.name or ("Item "..v.id))
    local q=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[v.item.quality or 1]; b.itemName:SetTextColor(q and q.r or 1,q and q.g or 1,q and q.b or 1)
-   b.source:SetText(v.source); b.slot:SetText(v.item.slot or ""); b.rate:SetText(v.chance and string.format("%.2f%%",v.chance) or "Unknown")
+   b.source:SetText(v.source); b.slot:SetText(v.item.slot or "")
   else b.id=nil end
  end
  pager:SetText(string.format("%d / %d",math.floor(offset/10)+1,math.max(1,math.ceil(#results/10))))
@@ -154,7 +167,7 @@ refresh=function()
  end
  table.sort(results,function(a,b) if a.source~=b.source then return a.source<b.source end; if (a.item.quality or 0)~=(b.item.quality or 0) then return (a.item.quality or 0)>(b.item.quality or 0) end; return (a.item.name or "")<(b.item.name or "") end)
  lootTitle:SetText(wishlistOnly and "MY WISHLIST" or "RAID LOOT"); updateWishButton()
- status:SetText(#results.." items | Click to wish | Shift-click to link")
+ status:SetText(#results.." items | Shift-click to link")
  renderBosses(); render()
 end
 local function detect()
@@ -176,6 +189,9 @@ button("Previous",290,-558,120,function() offset=math.max(0,offset-10); render()
 button("Next",820,-558,120,function() if offset+10<#results then offset=offset+10; render() end end)
 f:EnableMouseWheel(true); f:SetScript("OnMouseWheel",function(_,delta) if delta>0 then offset=math.max(0,offset-10) elseif offset+10<#results then offset=offset+10 end; render() end)
 search:SetScript("OnTextChanged",refresh); search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+local iconEvents=CreateFrame("Frame")
+iconEvents:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+iconEvents:SetScript("OnEvent",function(_,_,id,success) if success and f:IsShown() then for _,b in ipairs(rows) do if b.id==id then b.icon:SetTexture(itemIcon(id,items[id] or {})) end end end end)
 f:SetScript("OnShow",detect); f:Hide()
 function GREEDPotentialLootToggle() f:SetShown(not f:IsShown()) end
 SLASH_GREEDPOTENTIALLOOT1="/greedlootbrowser"

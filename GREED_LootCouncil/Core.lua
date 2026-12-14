@@ -227,7 +227,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.3.1"
+local version="1.3.2"
 local active=false
 local test=false
 local refresh
