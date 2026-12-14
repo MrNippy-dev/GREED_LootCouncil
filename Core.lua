@@ -238,7 +238,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.3.5"
+local version="1.3.6"
 local active=false
 local test=false
 local refresh
@@ -593,6 +593,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    if not itemID or itemID<1 or itemID%1~=0 then return end
    local link=data:match("(|c%x+|Hitem:.-|h.-|h|r)")
    if not link or tonumber(link:match("item:(%d+)"))~=itemID then return end
+   wishAlerts.queries[itemID]=GetTime(); wishAlerts.links[itemID]=link
    if wishAlerts.check(itemID,link) then
     local key=author..":"..id; local now=GetTime()
     if not wishAlerts.replies[key] or now-wishAlerts.replies[key]>=60 then
@@ -603,7 +604,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   end
   if op=="WISH_MATCH" then
    local itemID=tonumber(id)
-   if isMaster() and raidUnit(author) and itemID and wishAlerts.queries[itemID] and GetTime()-wishAlerts.queries[itemID]<60 then
+   if raidUnit(author) and itemID and wishAlerts.queries[itemID] and GetTime()-wishAlerts.queries[itemID]<60 then
     wishAlerts.notify(itemID,wishAlerts.links[itemID],author)
    end
    return
@@ -771,7 +772,7 @@ local lootEvents=CreateFrame("Frame"); lootEvents:RegisterEvent("LOOT_OPENED"); 
     local now=GetTime()
     if not wishAlerts.queries[id] or now-wishAlerts.queries[id]>=60 then
      wishAlerts.links[id]=link; wishAlerts.queries[id]=now
-     if not send("WISH_QUERY\t"..id.."\t"..link) then wishAlerts.queries[id]=nil end
+     if not send("WISH_QUERY\t"..id.."\t"..link) then wishAlerts.queries[id]=nil elseif GREEDPotentialLootIsWished and GREEDPotentialLootIsWished(id) then send("WISH_MATCH\t"..id.."\t0") end
     end
    end
   end
