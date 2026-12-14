@@ -78,7 +78,7 @@ button("Refresh",820,-48,110,function() scan(); render() end)
 button("Previous",20,-615,120,function() offset=offset-14; render() end)
 button("Next",900,-615,120,function() offset=offset+14; render() end)
 f:EnableMouseWheel(true); f:SetScript("OnMouseWheel",function(_,d) offset=offset-d*3; render() end)
-local e=CreateFrame("Frame"); for _,v in ipairs({"READY_CHECK","COMBAT_LOG_EVENT_UNFILTERED","GROUP_ROSTER_UPDATE","ENCOUNTER_START"}) do e:RegisterEvent(v) end
+local e=CreateFrame("Frame"); for _,v in ipairs({"READY_CHECK","GROUP_ROSTER_UPDATE","ENCOUNTER_START"}) do e:RegisterEvent(v) end
 e:SetScript("OnEvent",function(_,event)
  if not allowed() then f:Hide(); return end
  if event=="COMBAT_LOG_EVENT_UNFILTERED" then
