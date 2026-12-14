@@ -1,6 +1,7 @@
 -- GREED Potential Loot browser
 local db=GREEDPotentialLootData
 local f=CreateFrame("Frame","GREEDPotentialLootFrame",UIParent,"BackdropTemplate")
+f:Hide()
 f:SetSize(960,610); f:SetPoint("CENTER"); f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
 f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
 f:SetBackdropColor(.08,.09,.11,1); f:SetBackdropBorderColor(.79,.64,.39,1)
@@ -62,7 +63,7 @@ for i=1,10 do
  local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(920,34); b:SetPoint("TOPLEFT",20,-198-(i-1)*35)
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"}); b:SetBackdropColor(.13,.14,.17,1)
  b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetSize(28,28); b.icon:SetPoint("LEFT",4,0)
- b.name=label(b,"",38,-9); b.name:SetWidth(395); b.name:SetJustifyH("LEFT")
+ b.itemName=label(b,"",38,-9); b.itemName:SetWidth(395); b.itemName:SetJustifyH("LEFT")
  b.source=label(b,"",450,-9); b.source:SetWidth(245); b.source:SetJustifyH("LEFT")
  b.slot=label(b,"",710,-9); b.slot:SetWidth(125); b.slot:SetJustifyH("LEFT")
  b.rate=label(b,"",845,-9)
@@ -76,8 +77,8 @@ render=function()
  for i,b in ipairs(rows) do
   local v=results[offset+i]; b:SetShown(v~=nil)
   if v then
-   b.id=v.id; b.icon:SetTexture(v.item.icon or 134400); b.name:SetText(v.item.name or ("Item "..v.id))
-   local q=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[v.item.quality or 1]; b.name:SetTextColor(q and q.r or 1,q and q.g or 1,q and q.b or 1)
+   b.id=v.id; b.icon:SetTexture(v.item.icon or 134400); b.itemName:SetText(v.item.name or ("Item "..v.id))
+   local q=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[v.item.quality or 1]; b.itemName:SetTextColor(q and q.r or 1,q and q.g or 1,q and q.b or 1)
    b.source:SetText(v.source); b.slot:SetText(v.item.slot or ""); b.rate:SetText(v.chance and string.format("%.2f%%",v.chance) or "Unknown")
   else b.id=nil end
  end
