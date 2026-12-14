@@ -23,7 +23,11 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           cmp GREED_LootCouncil.toc GREED_LootCouncil/GREED_LootCouncil.toc
           cmp Core.lua GREED_LootCouncil/Core.lua
-          cmp RaidStats.lua GREED_LootCouncil/RaidStats.lua
+          cmp PotentialLoot.lua GREED_LootCouncil/PotentialLoot.lua
+          cmp PotentialLootData.lua GREED_LootCouncil/PotentialLootData.lua
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+          for file in Core.lua PotentialLoot.lua PotentialLootData.lua; do luac5.1 -p "$file"; done
           tag="v$version"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
             echo "Version already tagged"
