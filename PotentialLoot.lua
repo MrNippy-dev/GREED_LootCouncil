@@ -29,6 +29,14 @@ local items=db and db.items or {}
 local instance,boss,slot=1,0,"All slots"
 local results,offset={},0
 local refresh,render
+local wishlistOnly=false
+local function wishlist()
+ GREEDLootDB=GREEDLootDB or {}; GREEDLootDB.wishlists=GREEDLootDB.wishlists or {}
+ local key=UnitGUID('player') or ((UnitName('player') or 'Unknown')..'-'..(GetRealmName() or ''))
+ GREEDLootDB.wishlists[key]=GREEDLootDB.wishlists[key] or {}; return GREEDLootDB.wishlists[key]
+end
+local wishButton
+local function updateWishButton() local count=0; for _ in pairs(wishlist()) do count=count+1 end; wishButton:SetText((wishlistOnly and 'Raid loot' or 'My wishlist')..' ('..count..')') end
 local openMenu
 local function dropdown(x,y,w,choices,choose)
  local d=button("",x,y,w,function(self)
@@ -65,10 +73,10 @@ local instDrop,slotDrop
 local resetBossSidebar
 instDrop=dropdown(20,-65,270,function()
  local a={}; for i,v in ipairs(instances) do a[#a+1]={i,v.name} end; table.sort(a,function(x,y)return x[2]<y[2] end); return a
-end,function(v) instance=v; boss=0; if resetBossSidebar then resetBossSidebar() end end)
+end,function(v) wishlistOnly=false; instance=v; boss=0; if resetBossSidebar then resetBossSidebar() end end)
 local bossOffset=0
 local bossButtons={}
-local function setBoss(v) boss=v; refresh() end
+local function setBoss(v) wishlistOnly=false; boss=v; refresh() end
 label(f,"BOSSES",20,-150):SetTextColor(.79,.64,.39)
 for i=1,10 do
  local b=button("",20,-178-(i-1)*35,250,function(self) if self.bossIndex~=nil then setBoss(self.bossIndex) end end)
@@ -96,20 +104,22 @@ local search=CreateFrame("EditBox",nil,f,"InputBoxTemplate"); search:SetSize(300
 label(f,"Search item name or ID",330,-119)
 local journalOnly=true
 local toggle=button("Journal loot",590,-110,150,function(self) journalOnly=not journalOnly; self:SetText(journalOnly and "Journal loot" or "All known drops"); refresh() end)
+wishButton=button("My wishlist",760,-65,180,function() wishlistOnly=not wishlistOnly; refresh() end)
 local status=label(f,"",500,-75,"GameFontHighlightSmall")
-label(f,"RAID LOOT",290,-150):SetTextColor(.79,.64,.39)
+local lootTitle=label(f,"RAID LOOT",290,-150); lootTitle:SetTextColor(.79,.64,.39)
 local rows={}
 for i=1,10 do
  local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(320,64); b:SetPoint("TOPLEFT",290+((i-1)%2)*330,-178-math.floor((i-1)/2)*70)
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"}); b:SetBackdropColor(.13,.14,.17,1)
  b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetSize(40,40); b.icon:SetPoint("LEFT",8,0)
- b.itemName=label(b,"",56,-8); b.itemName:SetWidth(255); b.itemName:SetJustifyH("LEFT")
- b.source=label(b,"",56,-26,"GameFontHighlightSmall"); b.source:SetWidth(255); b.source:SetJustifyH("LEFT")
+ b.itemName=label(b,"",56,-8); b.itemName:SetWidth(225); b.itemName:SetJustifyH("LEFT")
+ b.source=label(b,"",56,-26,"GameFontHighlightSmall"); b.source:SetWidth(225); b.source:SetJustifyH("LEFT")
  b.slot=label(b,"",56,-44,"GameFontHighlightSmall"); b.slot:SetWidth(175); b.slot:SetJustifyH("LEFT")
  b.rate=label(b,"",235,-44,"GameFontHighlightSmall")
- b:SetScript("OnEnter",function(self) if not self.id then return end; self:SetBackdropColor(.23,.20,.15,1); GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:"..self.id); GameTooltip:Show() end)
+ b.star=label(b,"",292,-8,"GameFontNormalLarge"); b.star:SetTextColor(.92,.78,.52)
+ b:SetScript("OnEnter",function(self) if not self.id then return end; self:SetBackdropColor(.23,.20,.15,1); GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:"..self.id); GameTooltip:AddLine(wishlist()[self.id] and "Click to remove from wishlist" or "Click to add to wishlist",.92,.78,.52); GameTooltip:Show() end)
  b:SetScript("OnLeave",function(self) self:SetBackdropColor(.13,.14,.17,1); GameTooltip:Hide() end)
- b:SetScript("OnClick",function(self) if self.id and IsShiftKeyDown() then local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo; if get then local _,link=get(self.id); if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end end end end)
+ b:SetScript("OnClick",function(self) if not self.id then return end; if IsShiftKeyDown() then local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo; if get then local _,link=get(self.id); if link then if not ChatEdit_InsertLink or not ChatEdit_InsertLink(link) then if ChatFrame_OpenChat then ChatFrame_OpenChat(link) end end end end; return end; local list=wishlist(); if list[self.id] then list[self.id]=nil else list[self.id]={added=time()} end; GameTooltip:Hide(); if wishlistOnly then refresh() else updateWishButton(); render() end end)
  rows[i]=b
 end
 local pager=label(f,"",600,-566)
@@ -117,7 +127,7 @@ render=function()
  for i,b in ipairs(rows) do
   local v=results[offset+i]; b:SetShown(v~=nil)
   if v then
-   b.id=v.id; b.icon:SetTexture(v.item.icon or 134400); b.itemName:SetText(v.item.name or ("Item "..v.id))
+   b.id=v.id; b.star:SetText(wishlist()[v.id] and "*" or "+"); b.icon:SetTexture(v.item.icon or 134400); b.itemName:SetText(v.item.name or ("Item "..v.id))
    local q=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[v.item.quality or 1]; b.itemName:SetTextColor(q and q.r or 1,q and q.g or 1,q and q.b or 1)
    b.source:SetText(v.source); b.slot:SetText(v.item.slot or ""); b.rate:SetText(v.chance and string.format("%.2f%%",v.chance) or "Unknown")
   else b.id=nil end
@@ -127,22 +137,28 @@ end
 refresh=function()
  results={}; offset=0
  local inst=instances[instance]; local query=search:GetText():lower(); local incomplete=false
- for i,b in ipairs(inst and inst.bosses or {}) do
-  if boss==0 or boss==i then
+ local seen={}
+ local scope=wishlistOnly and instances or {inst}
+ for _,raid in ipairs(scope) do
+ for i,b in ipairs(raid.bosses or {}) do
+  if wishlistOnly or boss==0 or boss==i then
    incomplete=incomplete or b.incomplete
    for _,v in ipairs(b.loot or {}) do
     local item=items[v.itemID] or {}; local s=(item.slot or ""):match("^[^,]+") or "Other"
-    if (not journalOnly or v.journal) and (slot=="All slots" or slot==s) and ((item.name or ""):lower():find(query,1,true) or tostring(v.itemID):find(query,1,true)) then
-     results[#results+1]={id=v.itemID,item=item,source=b.name,chance=v.chance}
+    if (wishlistOnly and wishlist()[v.itemID] and not seen[v.itemID] or not wishlistOnly and (not journalOnly or v.journal) and (slot=="All slots" or slot==s)) and ((item.name or ""):lower():find(query,1,true) or tostring(v.itemID):find(query,1,true)) then
+     seen[v.itemID]=true; results[#results+1]={id=v.itemID,item=item,source=wishlistOnly and (raid.name.." / "..b.name) or b.name,chance=v.chance}
     end
    end
   end
  end
+ end
  table.sort(results,function(a,b) if a.source~=b.source then return a.source<b.source end; if (a.item.quality or 0)~=(b.item.quality or 0) then return (a.item.quality or 0)>(b.item.quality or 0) end; return (a.item.name or "")<(b.item.name or "") end)
- status:SetText(#results.." drops  |  Shift-click to link"..(incomplete and "  |  Incomplete loot data" or ""))
+ lootTitle:SetText(wishlistOnly and "MY WISHLIST" or "RAID LOOT"); updateWishButton()
+ status:SetText(#results.." items | Click to wish | Shift-click to link")
  renderBosses(); render()
 end
 local function detect()
+ wishlistOnly=false
  local name=GetInstanceInfo and GetInstanceInfo()
  if name then
   name=name:lower()
