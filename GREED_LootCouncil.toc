@@ -5,4 +5,5 @@
 ## Version: 1.1.7
 ## SavedVariables: GREEDLootDB
 Core.lua
-RaidStats.lua
+PotentialLootData.lua
+PotentialLoot.lua

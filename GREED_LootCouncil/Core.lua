@@ -65,6 +65,8 @@ local function button(parent,text,x,y,w,fn)
 end
 local close=button(f,"X",858,-10,28,function() f:Hide() end)
 close:ClearAllPoints(); close:SetPoint("TOPRIGHT",-14,-10)
+local potentialButton=button(f,"Potential Loot",0,-10,140,function() if GREEDPotentialLootToggle then GREEDPotentialLootToggle() end end)
+potentialButton:ClearAllPoints(); potentialButton:SetPoint("RIGHT",close,"LEFT",-42,0)
 local mini=false
 local expandedHeight=610
 local grip
@@ -831,7 +833,7 @@ launcher:SetScript("OnMouseDown",function(self,key)
  end
 end)
 launcher:SetScript("OnMouseUp",function(self,key)
- if key=="RightButton" then if GREEDRaidStatsToggle then GREEDRaidStatsToggle() end; return end
+ if key=="RightButton" then if GREEDPotentialLootToggle then GREEDPotentialLootToggle() end; return end
  if key~="LeftButton" then return end
  if moving then stopLauncher(self); return end
  if not IsControlKeyDown() and self:IsMouseOver() then if self.notice then self.notice:Hide() end; f:SetShown(not f:IsShown()) end
@@ -844,7 +846,7 @@ launcher:SetScript("OnEnter",function(self)
  GameTooltip:AddLine("GREED Loot Council",.92,.74,.43)
  GameTooltip:AddLine("Left-click: Open / close loot window",1,1,1)
  GameTooltip:AddLine("Ctrl + left-drag: Move icon",.8,.8,.8)
- GameTooltip:AddLine("Right-click: Raid Statistics",.8,.8,.8)
+ GameTooltip:AddLine("Right-click: Potential Loot",.8,.8,.8)
  GameTooltip:Show()
 end)
 launcher:SetScript("OnLeave",function(self)
