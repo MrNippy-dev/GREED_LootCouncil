@@ -202,6 +202,17 @@ local function send(payload, destination)
  local dest=destination or groupChannel()
  if C_ChatInfo and C_ChatInfo.SendAddonMessage and dest and #payload<=240 then local ok,result=pcall(C_ChatInfo.SendAddonMessage,prefix,payload,dest); return ok and result~=false end
 end
+local wishAlerts={seen={},queries={},links={},replies={}}
+function wishAlerts.notify(id,link,player)
+ local key=tostring(id)..":"..tostring(player)
+ local now=GetTime()
+ if wishAlerts.seen[key] and now-wishAlerts.seen[key]<60 then return end
+ wishAlerts.seen[key]=now
+ print("|cffffcc66GREED: Wishlisted item dropped!|r "..(link or ("item:"..id)).." - "..player)
+end
+function wishAlerts.check(id,link)
+ if GREEDPotentialLootIsWished and GREEDPotentialLootIsWished(id) then wishAlerts.notify(id,link,UnitName("player") or "You"); return true end
+end
 local function short(n) return identityKey(n) end
 local function mine() return UnitName("player") end
 local function isMe(name) local key=identityKey(name); return key~=nil and key==identityKey(mine()) end
@@ -227,7 +238,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.3.4"
+local version="1.3.5"
 local active=false
 local test=false
 local refresh
@@ -576,6 +587,27 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   if not op then return end
   if op=="ANNOUNCE" then if (channel=="GUILD" or raidUnit(author)) and authorized(author) then raidAnnouncement.show(author,id,data) end; return end
   if channel=="GUILD" then return end
+  if op=="WISH_QUERY" then
+   if not authorized(author) or not raidUnit(author) or isMe(author) then return end
+   local itemID=tonumber(id)
+   if not itemID or itemID<1 or itemID%1~=0 then return end
+   local link=data:match("(|c%x+|Hitem:.-|h.-|h|r)")
+   if not link or tonumber(link:match("item:(%d+)"))~=itemID then return end
+   if wishAlerts.check(itemID,link) then
+    local key=author..":"..id; local now=GetTime()
+    if not wishAlerts.replies[key] or now-wishAlerts.replies[key]>=60 then
+     if send("WISH_MATCH\t"..id.."\t0") then wishAlerts.replies[key]=now end
+    end
+   end
+   return
+  end
+  if op=="WISH_MATCH" then
+   local itemID=tonumber(id)
+   if isMaster() and raidUnit(author) and itemID and wishAlerts.queries[itemID] and GetTime()-wishAlerts.queries[itemID]<60 then
+    wishAlerts.notify(itemID,wishAlerts.links[itemID],author)
+   end
+   return
+  end
   if op=="VERSION_QUERY" then if raidUnit(author) and not isMe(author) then send("VERSION_REPLY\t0\t"..version) end; return end
   if op=="VERSION_REPLY" then if raidUnit(author) and data:match("^%d+%.%d+%.%d+$") then versions[UnitName(raidUnit(author))]=data end; return end
   if op=="ADMIN" and ownerName(author) then
@@ -730,7 +762,21 @@ local function renderLoot()
   b.link=link; b:SetText(link); b:Show()
  end
 end
-local lootEvents=CreateFrame("Frame"); lootEvents:RegisterEvent("LOOT_OPENED"); lootEvents:SetScript("OnEvent",function() scanLoot(); if isMaster() and #detected>0 then print("GREED: "..#detected.." rare/epic loot items detected. Open the Detected loot tab.") end; if f.page=="Detected loot" then renderLoot() end end)
+local lootEvents=CreateFrame("Frame"); lootEvents:RegisterEvent("LOOT_OPENED"); lootEvents:SetScript("OnEvent",function() scanLoot(); if GetNumLootItems and GetLootSlotLink then
+ for i=1,GetNumLootItems() do
+  local link=GetLootSlotLink(i); local id=link and tonumber(link:match("item:(%d+)"))
+  if id then
+   wishAlerts.check(id,link)
+   if isMaster() and IsInGroup() then
+    local now=GetTime()
+    if not wishAlerts.queries[id] or now-wishAlerts.queries[id]>=60 then
+     wishAlerts.links[id]=link; wishAlerts.queries[id]=now
+     if not send("WISH_QUERY\t"..id.."\t"..link) then wishAlerts.queries[id]=nil end
+    end
+   end
+  end
+ end
+ end; if isMaster() and #detected>0 then print("GREED: "..#detected.." rare/epic loot items detected. Open the Detected loot tab.") end; if f.page=="Detected loot" then renderLoot() end end)
 local versionText=label(extra,"",12,-95); versionText:SetWidth(1000); versionText:SetJustifyH("LEFT")
 local function renderVersions()
  local lines={}; for i=1,GetNumGroupMembers() do local u=IsInRaid() and "raid"..i or (i==GetNumGroupMembers() and "player" or "party"..i); local n=UnitName(u); if n then local v=UnitIsUnit(u,"player") and version or versions[n]; lines[#lines+1]=n.."  -  "..(v and (v..(v==version and " (matching)" or " (different version)")) or "No response") end end; table.sort(lines); versionText:SetText(table.concat(lines,"\n"))

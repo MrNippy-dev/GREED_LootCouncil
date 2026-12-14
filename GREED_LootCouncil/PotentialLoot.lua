@@ -35,6 +35,9 @@ local function wishlist()
  local key=UnitGUID('player') or ((UnitName('player') or 'Unknown')..'-'..(GetRealmName() or ''))
  GREEDLootDB.wishlists[key]=GREEDLootDB.wishlists[key] or {}; return GREEDLootDB.wishlists[key]
 end
+function GREEDPotentialLootIsWished(id)
+ return wishlist()[tonumber(id)] ~= nil
+end
 local wishButton
 local function updateWishButton() local count=0; for _ in pairs(wishlist()) do count=count+1 end; wishButton:SetText((wishlistOnly and 'Raid loot' or 'My wishlist')..' ('..count..')') end
 local openMenu
