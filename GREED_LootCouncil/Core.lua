@@ -39,6 +39,7 @@ local function isMaster()
  local full=UnitFullName and UnitFullName("player")
  return isAdminName(name) or isAdminName(full)
 end
+function GREEDRaidLeaderAllowed() return isMaster() end
 local controls={}
 local body=CreateFrame("Frame",nil,f)
 body:SetPoint("TOPLEFT",12,-108); body:SetPoint("BOTTOMRIGHT",-12,12)
@@ -67,6 +68,8 @@ local close=button(f,"X",858,-10,28,function() f:Hide() end)
 close:ClearAllPoints(); close:SetPoint("TOPRIGHT",-14,-10)
 local potentialButton=button(f,"Potential Loot",0,-10,140,function() if GREEDPotentialLootToggle then GREEDPotentialLootToggle() end end)
 potentialButton:ClearAllPoints(); potentialButton:SetPoint("TOPRIGHT",f,"TOPRIGHT",-240,-10)
+local raidLeaderButton=button(f,"Raid Leader",0,-10,130,function() if GREEDRaidLeaderToggle then GREEDRaidLeaderToggle() end end)
+raidLeaderButton:ClearAllPoints(); raidLeaderButton:SetPoint("TOPRIGHT",f,"TOPRIGHT",-390,-10); raidLeaderButton:Hide()
 local mini=false
 local expandedHeight=610
 local grip
@@ -224,7 +227,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.2.3"
+local version="1.3.0"
 local active=false
 local test=false
 local refresh
@@ -490,6 +493,7 @@ local function authorized(sender)
 end
 local function permissions()
  local allowed=isMaster()
+ raidLeaderButton:SetShown(allowed)
  raidAnnouncement.permissions()
  for _,control in ipairs(controls) do control:SetShown(allowed) end
  item:EnableMouse(allowed)
