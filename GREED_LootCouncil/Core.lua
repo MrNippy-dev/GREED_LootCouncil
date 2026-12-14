@@ -238,7 +238,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.3.8"
+local version="1.3.9"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
@@ -996,8 +996,8 @@ for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-
   local extra=note:GetText():gsub("[%c|]"," "); local msg=token
   if (token=="+" or token=="++") and extra~="" then msg=msg.." "..extra end
   local ok=pcall(SendChatMessage,msg,groupChannel()); if not ok then feedback:SetText("Unable to send response"); return end
-  if token~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(sessionLink),groupChannel()) end
-  note:ClearFocus(); feedback:SetText("Requested: "..choice[1].." (click to change)")
+  if token~="-" and not sessionID then pcall(function() SendChatMessage("[GREED GEAR] "..equipped(sessionLink),groupChannel()) end) end
+  note:ClearFocus(); feedback:SetText("Requested: "..choice[1]); notice:Hide()
  end)
 end
 local lastRoll
