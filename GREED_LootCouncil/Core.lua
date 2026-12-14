@@ -66,7 +66,7 @@ end
 local close=button(f,"X",858,-10,28,function() f:Hide() end)
 close:ClearAllPoints(); close:SetPoint("TOPRIGHT",-14,-10)
 local potentialButton=button(f,"Potential Loot",0,-10,140,function() if GREEDPotentialLootToggle then GREEDPotentialLootToggle() end end)
-potentialButton:ClearAllPoints(); potentialButton:SetPoint("RIGHT",close,"LEFT",-42,0)
+potentialButton:ClearAllPoints(); potentialButton:SetPoint("TOPRIGHT",f,"TOPRIGHT",-240,-10)
 local mini=false
 local expandedHeight=610
 local grip
@@ -224,7 +224,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.2.0"
+local version="1.2.1"
 local active=false
 local test=false
 local refresh

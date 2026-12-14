@@ -28,30 +28,51 @@ local items=db and db.items or {}
 local instance,boss,slot=1,0,"All slots"
 local results,offset={},0
 local refresh,render
+local openMenu
 local function dropdown(x,y,w,choices,choose)
- local d=CreateFrame("Frame",nil,f,"UIDropDownMenuTemplate"); d:SetPoint("TOPLEFT",x,y); UIDropDownMenu_SetWidth(d,w)
- UIDropDownMenu_Initialize(d,function(self,level)
-  for _,entry in ipairs(choices()) do
-   local value,title=entry[1],entry[2]; local info=UIDropDownMenu_CreateInfo()
-   info.text=title; info.notCheckable=true; info.func=function() choose(value); UIDropDownMenu_SetText(d,title); refresh() end
-   UIDropDownMenu_AddButton(info,level)
-  end
+ local d=button("",x,y,w,function(self)
+  if openMenu==self.menu and self.menu:IsShown() then self.menu:Hide(); openMenu=nil; return end
+  if openMenu then openMenu:Hide() end
+  self.entries=choices(); self.offset=0; self.render(); self.menu:Show(); openMenu=self.menu
  end)
+ d.menu=CreateFrame("Frame",nil,f,"BackdropTemplate"); local m=d.menu
+ m:SetPoint("TOPLEFT",d,"BOTTOMLEFT",0,-3); m:SetWidth(w); m:SetFrameLevel(f:GetFrameLevel()+20)
+ m:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+ m:SetBackdropColor(.08,.09,.11,1); m:SetBackdropBorderColor(.79,.64,.39,1); m:EnableMouse(true); m:Hide()
+ local options={}
+ for i=1,10 do
+  local b=CreateFrame("Button",nil,m,"BackdropTemplate"); b:SetPoint("TOPLEFT",3,-3-(i-1)*25); b:SetSize(w-6,25)
+  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"}); b:SetBackdropColor(.13,.14,.17,1)
+  local t=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); t:SetPoint("LEFT",8,0); t:SetWidth(w-22); t:SetJustifyH("LEFT"); t:SetTextColor(.92,.78,.52); b:SetFontString(t)
+  b:SetScript("OnEnter",function(self) self:SetBackdropColor(.28,.23,.15,1) end)
+  b:SetScript("OnLeave",function(self) self:SetBackdropColor(.13,.14,.17,1) end)
+  b:SetScript("OnClick",function(self) if self.entry then choose(self.entry[1]); d:SetText(self.entry[2].."  v"); m:Hide(); openMenu=nil; refresh() end end)
+  options[i]=b
+ end
+ local footer=label(m,"",8,-255,"GameFontHighlightSmall"); footer:SetTextColor(.79,.64,.39)
+ d.render=function()
+  local count=math.min(10,#d.entries); m:SetHeight(count*25+26); footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",8,6)
+  footer:SetText(#d.entries>10 and ("Scroll: "..(d.offset+1).."-"..math.min(d.offset+10,#d.entries).." / "..#d.entries) or "")
+  for i,b in ipairs(options) do b.entry=d.entries[d.offset+i]; b:SetShown(b.entry~=nil); if b.entry then b:SetText(b.entry[2]) end end
+ end
+ m:EnableMouseWheel(true); m:SetScript("OnMouseWheel",function(_,delta) d.offset=math.max(0,math.min(math.max(0,#d.entries-10),d.offset-delta*3)); d.render() end)
+ f:HookScript("OnHide",function() m:Hide(); if openMenu==m then openMenu=nil end end)
  return d
 end
+local function setDropdown(d,title) d:SetText(title.."  v") end
 local instDrop,bossDrop,slotDrop
-instDrop=dropdown(0,-65,260,function()
+instDrop=dropdown(20,-65,270,function()
  local a={}; for i,v in ipairs(instances) do a[#a+1]={i,v.name} end; table.sort(a,function(x,y)return x[2]<y[2] end); return a
-end,function(v) instance=v; boss=0; UIDropDownMenu_SetText(bossDrop,"All bosses") end)
-bossDrop=dropdown(285,-65,260,function()
+end,function(v) instance=v; boss=0; setDropdown(bossDrop,"All bosses") end)
+bossDrop=dropdown(300,-65,270,function()
  local a={{0,"All bosses"}}; for i,v in ipairs((instances[instance] or {}).bosses or {}) do a[#a+1]={i,v.name} end; return a
 end,function(v) boss=v end)
-slotDrop=dropdown(570,-65,155,function()
+slotDrop=dropdown(580,-65,180,function()
  local a={{"All slots","All slots"},{"Other","Other"}}; local seen={}
  for _,v in pairs(items) do local s=(v.slot or ""):match("^[^,]+"); if s and not seen[s] then seen[s]=true; a[#a+1]={s,s} end end
  table.sort(a,function(x,y)return x[2]<y[2] end); return a
 end,function(v) slot=v end)
-UIDropDownMenu_SetText(slotDrop,slot)
+setDropdown(slotDrop,slot)
 local search=CreateFrame("EditBox",nil,f,"InputBoxTemplate"); search:SetSize(300,28); search:SetPoint("TOPLEFT",20,-112); search:SetAutoFocus(false)
 label(f,"Search item name or ID",330,-119)
 local journalOnly=true
@@ -112,8 +133,8 @@ local function detect()
    if match then instance=i; boss=0; break end
   end
  end
- UIDropDownMenu_SetText(instDrop,(instances[instance] or {}).name or "No data")
- UIDropDownMenu_SetText(bossDrop,((instances[instance] or {}).bosses or {})[boss] and instances[instance].bosses[boss].name or "All bosses")
+ setDropdown(instDrop,(instances[instance] or {}).name or "No data")
+ setDropdown(bossDrop,((instances[instance] or {}).bosses or {})[boss] and instances[instance].bosses[boss].name or "All bosses")
  refresh()
 end
 button("Current instance",760,-110,180,detect)
