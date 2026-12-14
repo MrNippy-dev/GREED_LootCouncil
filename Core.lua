@@ -238,7 +238,24 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.3.6"
+local version="1.3.7"
+local updateSeen={}
+local function newerVersion(a,b)
+ local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
+ local i,j,k=b:match("^(%d+)%.(%d+)%.(%d+)$")
+ if not x or not i then return false end
+ x,y,z,i,j,k=tonumber(x),tonumber(y),tonumber(z),tonumber(i),tonumber(j),tonumber(k)
+ return x>i or (x==i and (y>j or (y==j and z>k)))
+end
+local function noticeVersion(v)
+ if newerVersion(v,version) and not updateSeen[v] then
+  updateSeen[v]=true
+  print("|cffffcc66[GREED] Guild addon update available!|r Installed: "..version.." | Newer version detected: "..v..". Please check CurseForge for GREED Loot Council.")
+ end
+end
+local function guildVersionCheck()
+ if IsInGuild() then send("UPDATE_QUERY\t0\t"..version,"GUILD") end
+end
 local active=false
 local test=false
 local refresh
@@ -542,6 +559,7 @@ end)
 events:RegisterEvent("INSPECT_READY")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("CHAT_MSG_PARTY")
 events:RegisterEvent("CHAT_MSG_PARTY_LEADER")
 events:RegisterEvent("CHAT_MSG_RAID")
@@ -568,6 +586,9 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  elseif event=="GET_ITEM_INFO_RECEIVED" then
   local texture=lootIcon(item:GetText()); if texture then icon:SetTexture(texture) end
   if active and not test then for n,req in pairs(responses) do if req~="-" and isMe(n) then local g=equipped(sessionLink or incoming); if g~="Unavailable" and g~="Item slot unavailable" and g~=gear[n] then gear[n]=g; if sessionID then send("GEAR\t"..sessionID.."\t"..g) end end end end; refresh() end; return
+ elseif event=="PLAYER_LOGIN" then
+  if C_Timer and C_Timer.After then C_Timer.After(8,guildVersionCheck) else guildVersionCheck() end
+  return
  elseif event=="ADDON_LOADED" then
   if msg~=addon then return end
   GREEDLootDB=GREEDLootDB or {council={}}
@@ -586,7 +607,13 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
   if not op then return end
   if op=="ANNOUNCE" then if (channel=="GUILD" or raidUnit(author)) and authorized(author) then raidAnnouncement.show(author,id,data) end; return end
-  if channel=="GUILD" then return end
+  if channel=="GUILD" then
+   if not isMe(author) and data:match("^%d+%.%d+%.%d+$") then
+    if op=="UPDATE_QUERY" then noticeVersion(data); if newerVersion(version,data) then send("UPDATE_REPLY\t0\t"..version,"GUILD") end
+    elseif op=="UPDATE_REPLY" then noticeVersion(data) end
+   end
+   return
+  end
   if op=="WISH_QUERY" then
    if not authorized(author) or not raidUnit(author) or isMe(author) then return end
    local itemID=tonumber(id)
@@ -651,6 +678,7 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
 end)
 SLASH_GREEDLOOT1="/greed"
 SlashCmdList.GREEDLOOT=function(msg)
+ if (msg or ""):lower():match("^%s*version%s*$") then print("|cffffcc66[GREED]|r Installed version: "..version); guildVersionCheck(); return end
  local cmd,arg=msg:match("^(%S*)%s*(.-)$")
  if cmd=="broadcast" then if isMaster() then raidAnnouncement.toggle() end; return end
  if cmd=="admin" then
