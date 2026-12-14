@@ -97,3 +97,81 @@ e:SetScript("OnEvent",function(_,event)
 end)
 local elapsed=0; f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed>=2 then elapsed=0; scan(); render() end end)
 function GREEDRaidLeaderToggle() if not allowed() then return end; if f:IsShown() then f:Hide() else f:Show(); scan(); render() end end
+
+-- Ready check: voluntary group telemetry, scoped to the current check.
+local ready=CreateFrame("Frame","GREEDReadyFrame",UIParent,"BackdropTemplate")
+ready:SetSize(800,440); ready:SetPoint("CENTER",0,100); ready:SetFrameStrata("DIALOG"); ready:SetClampedToScreen(true); skin(ready); ready:SetBackdropColor(.08,.09,.11,1); ready:Hide()
+ready:EnableMouse(true); ready:SetMovable(true); ready:RegisterForDrag("LeftButton"); ready:SetScript("OnDragStart",ready.StartMoving); ready:SetScript("OnDragStop",ready.StopMovingOrSizing)
+table.insert(UISpecialFrames,"GREEDReadyFrame")
+label(ready,"GREED / RAID READINESS",14,-14,680):SetTextColor(.92,.78,.52)
+local close=CreateFrame("Button",nil,ready,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT"); close:SetScript("OnClick",function() ready:Hide() end)
+local summary=label(ready,"",14,-40,770)
+local widths={145,80,275,125,120}; local headings={"Player","Response","Tracked buffs missing","Flask / food","Durability"}
+local rr={}; local x=14
+for j,w in ipairs(widths) do label(ready,headings[j],x,-68,w-5):SetTextColor(.92,.78,.52); x=x+w end
+for i=1,11 do
+ local b=CreateFrame("Frame",nil,ready,"BackdropTemplate"); b:SetSize(772,27); b:SetPoint("TOPLEFT",14,-90-(i-1)*28); skin(b); b.cells={}; local xx=5
+ for j,w in ipairs(widths) do b.cells[j]=label(b,"",xx,-7,w-8); xx=xx+w end
+ rr[i]=b
+end
+local foot=label(ready,"Scroll for more | Durability: lowest equipped item | ? = unknown",14,-410,770)
+local prefix="GREEDReady1"; local reports,responses={},{}; local started,finished,off=0,false,0
+local comm=C_ChatInfo
+local register=comm and comm.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
+local send=comm and comm.SendAddonMessage or SendAddonMessage
+if register then register(prefix) end
+local function durability()
+ local low,broken=100,0; local found=false
+ if GetInventoryItemDurability then for i=1,19 do local a,b=GetInventoryItemDurability(i); if a and b and b>0 then found=true; low=math.min(low,math.floor(a/b*100)); if a==0 then broken=broken+1 end end end end
+ return found and low or -1,broken
+end
+local function localReport()
+ local low,broken=durability(); local mask=0
+ for i=1,80 do local n=aura("player",i); if not n then break end; local k=category(n); if k and math.floor(mask/2^(k-1))%2==0 then mask=mask+2^(k-1) end end
+ return {low=low,broken=broken,mask=mask}
+end
+local function transmit()
+ if not send or not IsInGroup() then return end
+ local v=localReport(); send(prefix,("R:%d:%d:%d"):format(v.low,v.broken,v.mask),IsInRaid() and "RAID" or "PARTY")
+end
+local function fullname(u)
+ local n,r=UnitName(u); if not n then return end
+ return n.."-"..((r and r~="" and r or GetRealmName() or ""):gsub("%s",""))
+end
+local function drawReady()
+ if not allowed() then ready:Hide(); return end
+ local list=units(); off=math.max(0,math.min(off,math.max(0,#list-11)))
+ local yes,no=0,0
+ for _,u in ipairs(list) do local v=responses[UnitGUID(u) or ""] or (not finished and GetReadyCheckStatus and GetReadyCheckStatus(u)); if v=="ready" then yes=yes+1 elseif v=="notready" then no=no+1 end end
+ summary:SetText(("%d/%d ready | %d not ready | %s"):format(yes,#list,no,finished and "Check finished" or "Check in progress"))
+ for i,b in ipairs(rr) do local u=list[off+i]; b:SetShown(u~=nil); if u then
+  local name=UnitName(u) or "?"; local _,class=UnitClass(u); local q=RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]; local v=UnitIsUnit(u,"player") and localReport() or reports[fullname(u) or ""]
+  local mask=v and v.mask; if not mask and UnitIsConnected(u) and UnitIsVisible and UnitIsVisible(u) then mask=0; for j=1,80 do local n=aura(u,j); if not n then break end; local k=category(n); if k and math.floor(mask/2^(k-1))%2==0 then mask=mask+2^(k-1) end end end
+  local missing={}; if mask then for j=1,5 do if math.floor(mask/2^(j-1))%2==0 then missing[#missing+1]=groups[j] end end end
+  local response=responses[UnitGUID(u) or ""] or (not finished and GetReadyCheckStatus and GetReadyCheckStatus(u))
+  local texts={name,response=="ready" and "Ready" or response=="notready" and "Not ready" or finished and "No reply" or "Waiting",mask and (#missing==0 and "None" or table.concat(missing,", ")) or "Unknown",mask and ((math.floor(mask/32)%2==1 and "Yes" or "No").." / "..(math.floor(mask/64)%2==1 and "Yes" or "No")) or "? / ?",v and v.low>=0 and (v.low.."%"..(v.broken>0 and " ("..v.broken.." broken)" or "")) or "Unknown"}
+  for j,t in ipairs(texts) do b.cells[j]:SetText(t); b.cells[j]:SetTextColor(.9,.9,.9) end
+  if q then b.cells[1]:SetTextColor(q.r,q.g,q.b) end
+  if response=="ready" then b.cells[2]:SetTextColor(.4,.85,.5) elseif response=="notready" then b.cells[2]:SetTextColor(1,.4,.4) end
+  if v and v.low>=0 and v.low<30 then b.cells[5]:SetTextColor(1,.4,.4) end
+ end end
+end
+ready:EnableMouseWheel(true); ready:SetScript("OnMouseWheel",function(_,d) off=off-d*3; drawReady() end)
+local re=CreateFrame("Frame")
+for _,event in ipairs({"READY_CHECK","READY_CHECK_CONFIRM","READY_CHECK_FINISHED","CHAT_MSG_ADDON"}) do re:RegisterEvent(event) end
+re:SetScript("OnEvent",function(_,event,a,b,c,d)
+ if event=="READY_CHECK" then
+  started=GetTime(); finished=false; reports={}; responses={}; off=0
+  if allowed() then ready:Show(); drawReady() end
+  transmit()
+ elseif event=="READY_CHECK_CONFIRM" then
+  if started==0 or finished then return end
+  local guid=UnitGUID(a); if guid then responses[guid]=b and "ready" or "notready" end
+  if UnitIsUnit(a,"player") then transmit() end
+ elseif event=="READY_CHECK_FINISHED" then finished=true; if ready:IsShown() then drawReady() end
+ elseif event=="CHAT_MSG_ADDON" and a==prefix and (c=="RAID" or c=="PARTY") and allowed() and started>0 and GetTime()-started<120 then
+  local low,broken,mask=b:match("^R:(%-?%d+):(%d+):(%d+)$"); low,broken,mask=tonumber(low),tonumber(broken),tonumber(mask)
+  if low and low>=-1 and low<=100 and broken<=19 and mask<=127 then for _,u in ipairs(units()) do local n=fullname(u); if n and (n==d or UnitName(u)==d) then reports[n]={low=low,broken=broken,mask=mask}; break end end end
+ end
+end)
+local tick=0; ready:SetScript("OnUpdate",function(_,dt) tick=tick+dt; if tick>=1 then tick=0; drawReady() end end)
