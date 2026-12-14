@@ -23,7 +23,8 @@ end
 label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
 label(f,"Potential Loot",16,-34,"GameFontNormalLarge"):SetTextColor(.92,.78,.52)
 button("X",914,-12,30,function() f:Hide() end)
-local instances=db and db.instances or {}
+local instances={}
+for _,v in ipairs(db and db.instances or {}) do if v.raid then instances[#instances+1]=v end end
 local items=db and db.items or {}
 local instance,boss,slot=1,0,"All slots"
 local results,offset={},0
@@ -60,14 +61,32 @@ local function dropdown(x,y,w,choices,choose)
  return d
 end
 local function setDropdown(d,title) d:SetText(title.."  v") end
-local instDrop,bossDrop,slotDrop
+local instDrop,slotDrop
+local resetBossSidebar
 instDrop=dropdown(20,-65,270,function()
  local a={}; for i,v in ipairs(instances) do a[#a+1]={i,v.name} end; table.sort(a,function(x,y)return x[2]<y[2] end); return a
-end,function(v) instance=v; boss=0; setDropdown(bossDrop,"All bosses") end)
-bossDrop=dropdown(300,-65,270,function()
- local a={{0,"All bosses"}}; for i,v in ipairs((instances[instance] or {}).bosses or {}) do a[#a+1]={i,v.name} end; return a
-end,function(v) boss=v end)
-slotDrop=dropdown(580,-65,180,function()
+end,function(v) instance=v; boss=0; if resetBossSidebar then resetBossSidebar() end end)
+local bossOffset=0
+local bossButtons={}
+local function setBoss(v) boss=v; refresh() end
+label(f,"BOSSES",20,-150):SetTextColor(.79,.64,.39)
+for i=1,10 do
+ local b=button("",20,-178-(i-1)*35,250,function(self) if self.bossIndex~=nil then setBoss(self.bossIndex) end end)
+ bossButtons[i]=b
+end
+local function renderBosses()
+ local list={{name="All bosses",index=0}}
+ for i,v in ipairs((instances[instance] or {}).bosses or {}) do list[#list+1]={name=v.name,index=i} end
+ bossOffset=math.max(0,math.min(bossOffset,math.max(0,#list-10)))
+ for i,b in ipairs(bossButtons) do
+  local v=list[bossOffset+i]; b:SetShown(v~=nil)
+  if v then b.bossIndex=v.index; b:SetText(v.name); b:SetBackdropColor(v.index==boss and .28 or .13,v.index==boss and .23 or .14,v.index==boss and .15 or .17,1) end
+ end
+end
+button("Up",20,-530,120,function() bossOffset=math.max(0,bossOffset-5); renderBosses() end)
+button("Down",150,-530,120,function() bossOffset=bossOffset+5; renderBosses() end)
+resetBossSidebar=function() bossOffset=0 end
+slotDrop=dropdown(300,-65,180,function()
  local a={{"All slots","All slots"},{"Other","Other"}}; local seen={}
  for _,v in pairs(items) do local s=(v.slot or ""):match("^[^,]+"); if s and not seen[s] then seen[s]=true; a[#a+1]={s,s} end end
  table.sort(a,function(x,y)return x[2]<y[2] end); return a
@@ -77,23 +96,23 @@ local search=CreateFrame("EditBox",nil,f,"InputBoxTemplate"); search:SetSize(300
 label(f,"Search item name or ID",330,-119)
 local journalOnly=true
 local toggle=button("Journal loot",590,-110,150,function(self) journalOnly=not journalOnly; self:SetText(journalOnly and "Journal loot" or "All known drops"); refresh() end)
-local status=label(f,"",20,-150)
-label(f,"Item",58,-178); label(f,"Boss / source",470,-178); label(f,"Slot",730,-178); label(f,"Drop %",865,-178)
+local status=label(f,"",500,-75,"GameFontHighlightSmall")
+label(f,"RAID LOOT",290,-150):SetTextColor(.79,.64,.39)
 local rows={}
 for i=1,10 do
- local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(920,34); b:SetPoint("TOPLEFT",20,-198-(i-1)*35)
+ local b=CreateFrame("Button",nil,f,"BackdropTemplate"); b:SetSize(320,64); b:SetPoint("TOPLEFT",290+((i-1)%2)*330,-178-math.floor((i-1)/2)*70)
  b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"}); b:SetBackdropColor(.13,.14,.17,1)
- b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetSize(28,28); b.icon:SetPoint("LEFT",4,0)
- b.itemName=label(b,"",38,-9); b.itemName:SetWidth(395); b.itemName:SetJustifyH("LEFT")
- b.source=label(b,"",450,-9); b.source:SetWidth(245); b.source:SetJustifyH("LEFT")
- b.slot=label(b,"",710,-9); b.slot:SetWidth(125); b.slot:SetJustifyH("LEFT")
- b.rate=label(b,"",845,-9)
+ b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetSize(40,40); b.icon:SetPoint("LEFT",8,0)
+ b.itemName=label(b,"",56,-8); b.itemName:SetWidth(255); b.itemName:SetJustifyH("LEFT")
+ b.source=label(b,"",56,-26,"GameFontHighlightSmall"); b.source:SetWidth(255); b.source:SetJustifyH("LEFT")
+ b.slot=label(b,"",56,-44,"GameFontHighlightSmall"); b.slot:SetWidth(175); b.slot:SetJustifyH("LEFT")
+ b.rate=label(b,"",235,-44,"GameFontHighlightSmall")
  b:SetScript("OnEnter",function(self) if not self.id then return end; self:SetBackdropColor(.23,.20,.15,1); GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:"..self.id); GameTooltip:Show() end)
  b:SetScript("OnLeave",function(self) self:SetBackdropColor(.13,.14,.17,1); GameTooltip:Hide() end)
  b:SetScript("OnClick",function(self) if self.id and IsShiftKeyDown() then local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo; if get then local _,link=get(self.id); if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end end end end)
  rows[i]=b
 end
-local pager=label(f,"",420,-566)
+local pager=label(f,"",600,-566)
 render=function()
  for i,b in ipairs(rows) do
   local v=results[offset+i]; b:SetShown(v~=nil)
@@ -121,7 +140,7 @@ refresh=function()
  end
  table.sort(results,function(a,b) if a.source~=b.source then return a.source<b.source end; if (a.item.quality or 0)~=(b.item.quality or 0) then return (a.item.quality or 0)>(b.item.quality or 0) end; return (a.item.name or "")<(b.item.name or "") end)
  status:SetText(#results.." drops  |  Shift-click to link"..(incomplete and "  |  Incomplete loot data" or ""))
- render()
+ renderBosses(); render()
 end
 local function detect()
  local name=GetInstanceInfo and GetInstanceInfo()
@@ -134,11 +153,10 @@ local function detect()
   end
  end
  setDropdown(instDrop,(instances[instance] or {}).name or "No data")
- setDropdown(bossDrop,((instances[instance] or {}).bosses or {})[boss] and instances[instance].bosses[boss].name or "All bosses")
  refresh()
 end
-button("Current instance",760,-110,180,detect)
-button("Previous",20,-558,120,function() offset=math.max(0,offset-10); render() end)
+button("Current raid",760,-110,180,detect)
+button("Previous",290,-558,120,function() offset=math.max(0,offset-10); render() end)
 button("Next",820,-558,120,function() if offset+10<#results then offset=offset+10; render() end end)
 f:EnableMouseWheel(true); f:SetScript("OnMouseWheel",function(_,delta) if delta>0 then offset=math.max(0,offset-10) elseif offset+10<#results then offset=offset+10 end; render() end)
 search:SetScript("OnTextChanged",refresh); search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
