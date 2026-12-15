@@ -131,24 +131,7 @@ itemHover:SetScript("OnClick",function()
  local kind,id,link=GetCursorInfo()
  if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() else item:SetFocus() end
 end)
-local function wantsLink()
- return isMaster() and f:IsShown() and body:IsShown() and not (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
-end
-if ChatEdit_InsertLink then
- local original=ChatEdit_InsertLink
- ChatEdit_InsertLink=function(link,...)
-  if wantsLink() and captureLink and captureLink(link) then return true end
-  return original(link,...)
- end
-end
--- Some clients bypass ChatEdit_InsertLink for modified item clicks.
-if HandleModifiedItemClick then
- local originalModified=HandleModifiedItemClick
- HandleModifiedItemClick=function(link,...)
-  if wantsLink() and IsShiftKeyDown() and captureLink and captureLink(link) then return true end
-  return originalModified(link,...)
- end
-end
+-- Do not replace Blizzard global item-click or chat-link handlers; use the dedicated loot input and drag/drop.
 item:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 item:SetScript("OnEnterPressed",function(self) insertLootLink(self:GetText()); self:ClearFocus() end)
 item:SetScript("OnTextChanged",function(self)
@@ -238,7 +221,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.3.9"
+local version="1.4.0"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
