@@ -1,1 +1,3 @@
 PotentialLootData.lua is a transformed loot index derived from ForeverDB (https://github.com/foreverfraddons/forever-db) and Dungeon Journal for WoW Forever (Exehn; permission reported by GREED maintainer). ForeverDB-derived data is GPL v3. See upstream attribution in LICENSE-DATA.txt and upstream license files at https://github.com/foreverfraddons/forever-db. Editable index: https://github.com/MrNippy-dev/GREED_LootCouncil.
+
+Hyjal loot additions from supplied DungeonJournal 3.0.10, Systems/Raids.lua, cross-referenced with WOWTBC.GG, 2026-12-15.

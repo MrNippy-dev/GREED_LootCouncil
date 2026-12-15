@@ -221,7 +221,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.4.0"
+local version="1.4.1"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
