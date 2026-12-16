@@ -237,7 +237,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.4.2"
+local version="1.4.3"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
@@ -428,21 +428,19 @@ local function recordAward(custom)
  end
  clearLoot()
 end
-do
- local reward=button(body,"Reward Item",290,-425,180,function() recordAward() end)
- reward:ClearAllPoints(); reward:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",290,34)
- reward:SetHeight(38)
- reward:SetBackdropColor(.70,.50,.22,1)
- reward:SetBackdropBorderColor(.95,.78,.44,1)
- reward.greedActive=true
- local t=reward:GetFontString()
- local font,_,flags=t:GetFont()
- if font then t:SetFont(font,16,flags) end
- t:SetTextColor(.09,.07,.04)
+local function rewardButton(text,x,fn)
+ local reward=button(body,text,x,-425,155,fn)
+ local function rest(self)
+  self:SetBackdropColor(.70,.50,.22,1)
+  self:SetBackdropBorderColor(.95,.78,.44,1)
+ end
+ rest(reward)
+ reward:GetFontString():SetTextColor(.09,.07,.04)
  reward:SetScript("OnEnter",function(self) self:SetBackdropColor(.86,.66,.32,1); self:SetBackdropBorderColor(1,.86,.55,1) end)
- reward:SetScript("OnLeave",function(self) self:SetBackdropColor(.70,.50,.22,1); self:SetBackdropBorderColor(.95,.78,.44,1) end)
+ reward:SetScript("OnLeave",rest)
  controls[#controls+1]=reward
 end
+rewardButton("Reward Item",290,function() recordAward() end)
 local awardDialog=CreateFrame("Frame",nil,f,"BackdropTemplate")
 awardDialog:SetSize(490,165); awardDialog:SetPoint("CENTER"); awardDialog:SetFrameStrata("DIALOG"); awardDialog:EnableMouse(true)
 awardDialog:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); awardDialog:SetBackdropColor(.08,.09,.11,1); awardDialog:SetBackdropBorderColor(.79,.64,.39,1)
@@ -460,7 +458,7 @@ button(awardDialog,"Confirm award",14,-115,150,confirmAward)
 button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
 awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
 awardDialog:Hide()
-controls[#controls+1]=button(body,"Award + message",480,-425,195,function()
+rewardButton("Reward + Message",451,function()
  if not isMaster() then return end
  if not active then print("GREED: No active loot session."); return end
  if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
