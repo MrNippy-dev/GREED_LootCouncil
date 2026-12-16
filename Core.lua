@@ -138,6 +138,22 @@ item:SetScript("OnTextChanged",function(self)
  local link=self:GetText()
  if link:find("|Hitem:",1,true) then icon:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark") end
 end)
+do
+ local itemHint=item:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+ itemHint:SetPoint("LEFT",item,"LEFT",5,0)
+ itemHint:SetPoint("RIGHT",item,"RIGHT",-5,0)
+ itemHint:SetJustifyH("LEFT")
+ itemHint:SetTextColor(.65,.68,.73)
+ itemHint:SetText('Awaiting item to roll "Shift Click an item"')
+ local function updateItemHint()
+  itemHint:SetShown(item:GetText()=="" and not item:HasFocus())
+ end
+ item:HookScript("OnTextChanged",updateItemHint)
+ item:HookScript("OnEditFocusGained",updateItemHint)
+ item:HookScript("OnEditFocusLost",updateItemHint)
+ item:HookScript("OnShow",updateItemHint)
+ updateItemHint()
+end
 local headers={{"Character",12},{"Request",265},{"Equipped gear",390}}
 local headerLabels={}
 for i,h in ipairs(headers) do headerLabels[i]=label(body,h[1],h[2],-78); headerLabels[i]:SetTextColor(.79,.64,.39) end
@@ -221,7 +237,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.4.1"
+local version="1.4.2"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
@@ -412,7 +428,21 @@ local function recordAward(custom)
  end
  clearLoot()
 end
-controls[#controls+1]=button(body,"Record award",188,-425,120,function() recordAward() end)
+do
+ local reward=button(body,"Reward Item",290,-425,180,function() recordAward() end)
+ reward:ClearAllPoints(); reward:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",290,34)
+ reward:SetHeight(38)
+ reward:SetBackdropColor(.70,.50,.22,1)
+ reward:SetBackdropBorderColor(.95,.78,.44,1)
+ reward.greedActive=true
+ local t=reward:GetFontString()
+ local font,_,flags=t:GetFont()
+ if font then t:SetFont(font,16,flags) end
+ t:SetTextColor(.09,.07,.04)
+ reward:SetScript("OnEnter",function(self) self:SetBackdropColor(.86,.66,.32,1); self:SetBackdropBorderColor(1,.86,.55,1) end)
+ reward:SetScript("OnLeave",function(self) self:SetBackdropColor(.70,.50,.22,1); self:SetBackdropBorderColor(.95,.78,.44,1) end)
+ controls[#controls+1]=reward
+end
 local awardDialog=CreateFrame("Frame",nil,f,"BackdropTemplate")
 awardDialog:SetSize(490,165); awardDialog:SetPoint("CENTER"); awardDialog:SetFrameStrata("DIALOG"); awardDialog:EnableMouse(true)
 awardDialog:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); awardDialog:SetBackdropColor(.08,.09,.11,1); awardDialog:SetBackdropBorderColor(.79,.64,.39,1)
@@ -430,14 +460,14 @@ button(awardDialog,"Confirm award",14,-115,150,confirmAward)
 button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
 awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
 awardDialog:Hide()
-controls[#controls+1]=button(body,"Award + message",550,-425,195,function()
+controls[#controls+1]=button(body,"Award + message",480,-425,195,function()
  if not isMaster() then return end
  if not active then print("GREED: No active loot session."); return end
  if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
  if not test and (not leader() or not isMe(host)) then print("GREED: Only the admin who started this roll can award it."); return end
  awardSession=sessionID; awardWinner=selected; awardStore=responses; awardTitle:SetText("Winner: "..selected.."\nAdd a custom raid announcement:"); awardInput:SetText("Congratulations!"); awardDialog:Show(); awardInput:SetFocus(); awardInput:HighlightText()
 end)
-controls[#controls+1]=button(body,"Clear",450,-425,90,function()
+controls[#controls+1]=button(body,"Clear",188,-425,90,function()
  if not isMaster() then return end
  if active and not test and isMe(host) and sessionID then send("END\t"..sessionID) end
  clearLoot()
@@ -833,7 +863,6 @@ f.extraButtons={
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
 }
 for i,name in ipairs({"Loot Council","History","Settings","Detected loot","Versions"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
-controls[#controls+1]=button(body,"Test session",320,-425,120,function() SlashCmdList.GREEDLOOT("test") end)
 f.page="Loot Council"
 local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
 footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,14); footer:SetTextColor(.55,.56,.59)
