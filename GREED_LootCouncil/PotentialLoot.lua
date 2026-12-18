@@ -2,7 +2,7 @@
 local db=GREEDPotentialLootData
 local f=CreateFrame("Frame","GREEDPotentialLootFrame",UIParent,"BackdropTemplate")
 f:Hide()
-f:SetSize(960,610); f:SetPoint("CENTER"); f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+f:SetSize(960,610); f:SetPoint("CENTER"); f:SetFrameStrata("FULLSCREEN_DIALOG"); f:SetClampedToScreen(true); f:SetToplevel(true); f:HookScript("OnShow",function() f:Raise() end)
 f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
 f:SetBackdropColor(.08,.09,.11,1); f:SetBackdropBorderColor(.79,.64,.39,1)
 f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
@@ -199,3 +199,4 @@ f:SetScript("OnShow",detect); f:Hide()
 function GREEDPotentialLootToggle() f:SetShown(not f:IsShown()) end
 SLASH_GREEDPOTENTIALLOOT1="/greedlootbrowser"
 SlashCmdList.GREEDPOTENTIALLOOT=GREEDPotentialLootToggle
+

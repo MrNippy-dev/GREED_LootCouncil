@@ -79,10 +79,10 @@ function GREEDCreateCouncilWorkspace(root,body,api)
  end
  local function signed(n) return n and (n>0 and "+"..n or tostring(n)) or "—" end
  local function smallMenu(parent)
-  local menu=panel(parent,.085,.09,.11); menu:SetFrameStrata("DIALOG"); menu:SetClampedToScreen(true); menu:EnableMouse(true); menu:Hide()
+  local menu=panel(parent,.085,.09,.11); menu:SetFrameStrata("FULLSCREEN_DIALOG"); menu:SetFrameLevel(parent:GetFrameLevel()+40); menu:SetClampedToScreen(true); menu:EnableMouse(true); menu:Hide()
   menu.options={}
   function menu:Open(anchor,choices)
-   self:ClearAllPoints(); self:SetPoint("TOPRIGHT",anchor,"BOTTOMRIGHT",0,-2); self:SetSize(214,12+#choices*31)
+   self:ClearAllPoints(); self:SetPoint("TOPRIGHT",anchor,"BOTTOMRIGHT",0,-2); self:SetFrameLevel(root:GetFrameLevel()+40); self:SetSize(214,12+#choices*31)
    for i,opt in ipairs(choices) do
     local b=self.options[i]
     if not b then b=makeButton(self,"",202,function(self) menu:Hide(); if self.action then self.action() end end); self.options[i]=b end
@@ -132,7 +132,23 @@ function GREEDCreateCouncilWorkspace(root,body,api)
  end); rolls:SetPoint("RIGHT",reward,"LEFT",-6,0)
  local finish=makeButton(body,"End session",100,function() api.finish() end); finish:SetPoint("RIGHT",rolls,"LEFT",-6,0)
  local list,listContent=scroll(main); list:SetPoint("TOPLEFT",10,-43); list:SetPoint("BOTTOMRIGHT",-27,9)
- local empty=label(main,"Start a session from the Loot Queue.",15,muted); empty:SetPoint("CENTER"); empty:SetWidth(420); empty:SetJustifyH("CENTER")
+ local empty=label(main,"Start a session from the Loot Queue.",15,muted); empty:SetPoint("CENTER",0,25); empty:SetWidth(420); empty:SetJustifyH("CENTER")
+ local quickInput=CreateFrame("EditBox",nil,main,"InputBoxTemplate"); quickInput:SetAutoFocus(false); quickInput:SetSize(340,30); quickInput:SetPoint("TOP",empty,"BOTTOM",-40,-10)
+ local quickHint=label(quickInput,"Shift-click an item or paste an item link",12,muted); quickHint:SetPoint("LEFT",6,0); quickHint:SetPoint("RIGHT",-6,0)
+ local function quickPlaceholder() quickHint:SetShown(quickInput:GetText()=="" and not quickInput:HasFocus()) end
+ local function quickAdd()
+  if api.add(quickInput:GetText(),"Manual") then quickInput:SetText(""); quickInput:ClearFocus(); api.openQueue() else print("GREED: Shift-click or paste an item link.") end
+ end
+ local quickButton=makeButton(main,"Add",72,quickAdd); quickButton:SetPoint("LEFT",quickInput,"RIGHT",8,0)
+ quickInput:SetScript("OnEnterPressed",quickAdd); quickInput:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+ quickInput:SetScript("OnReceiveDrag",function() local kind,id,link=GetCursorInfo(); if kind=="item" and api.add(link or select(2,api.info(id)),"Drag & drop") then ClearCursor(); quickInput:SetText(""); quickInput:ClearFocus(); api.openQueue() end end)
+ quickInput:HookScript("OnEditFocusGained",quickPlaceholder); quickInput:HookScript("OnEditFocusLost",quickPlaceholder)
+ quickInput:HookScript("OnTextChanged",function(self,userInput)
+  quickPlaceholder()
+  if userInput and self:HasFocus() and IsShiftKeyDown() and self:GetText():find("|Hitem:",1,true) then api.capture(self:GetText()) end
+ end)
+ quickPlaceholder()
+ body:HookScript("OnHide",function() quickInput:ClearFocus() end)
  local headings={}
  local colNames={"NAME","RESPONSE","UPGRADE","VOTES","ROLL","NOTE","ACTIONS"}
  local sortKeys={"name","response","upgrade","votes","roll","note"}
@@ -236,6 +252,9 @@ function GREEDCreateCouncilWorkspace(root,body,api)
   end
   hideExtra(self.rows,#members); fitScroll(list,listContent,w,#members*34)
   empty:SetShown(#members==0)
+  local quick=not state.active and api.isMaster()
+  quickInput:SetShown(quick); quickButton:SetShown(quick)
+  if not quick then quickInput:ClearFocus() end
   current.link=state.link; current.pic:SetShown(not not state.link); itemIcon(current.pic,state.link)
   current.name:SetText(state.test and "Example raid item" or state.link or "No loot session running")
   current.name:ClearAllPoints(); current.name:SetPoint("LEFT",current,"LEFT",state.link and 59 or 0,6); current.name:SetWidth(state.link and 193 or 254); current.name:SetHeight(54); current.name:SetJustifyH(state.link and "LEFT" or "CENTER")
@@ -267,15 +286,22 @@ function GREEDCreateCouncilWorkspace(root,body,api)
  local queueHost=labelAt(queued,"",16,-12,650,22,13,text)
  local queueCouncil=labelAt(queued,"",16,-34,650,34,12,muted)
  local input=CreateFrame("EditBox",nil,queued,"InputBoxTemplate"); input:SetAutoFocus(false); input:SetHeight(30); input:SetPoint("TOPLEFT",20,-78); input:SetPoint("TOPRIGHT",-109,-78)
- local placeholder=label(input,'Awaiting item to roll "Shift Click an item"',12,muted); placeholder:SetPoint("LEFT",6,0); placeholder:SetPoint("RIGHT",-6,0)
+ local placeholder=label(input,"Shift-click an item here, paste a link, or drag an item",12,muted); placeholder:SetPoint("LEFT",6,0); placeholder:SetPoint("RIGHT",-6,0)
  local function hintInput() placeholder:SetShown(input:GetText()=="" and not input:HasFocus()) end
  local function addInput()
   if api.add(input:GetText(),"Manual") then input:SetText(""); input:ClearFocus() else print("GREED: Shift-click or paste an item link.") end
  end
- function V:ClearCapturedInput(link) if input:GetText()==link then input:SetText(""); input:ClearFocus() end end
+ function V:HasLinkFocus() return (qp:IsShown() and input:HasFocus()) or (body:IsShown() and quickInput:IsShown() and quickInput:HasFocus()) end
+ function V:ClearCapturedInput(link)
+  if input:GetText()==link then input:SetText(""); input:ClearFocus() end
+  if quickInput:GetText()==link then quickInput:SetText(""); quickInput:ClearFocus() end
+ end
  input:SetScript("OnEnterPressed",addInput); input:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
  input:SetScript("OnReceiveDrag",function() local kind,id,link=GetCursorInfo(); if kind=="item" and api.add(link or select(2,api.info(id)),"Drag & drop") then ClearCursor(); input:SetText("") end end)
- input:HookScript("OnTextChanged",hintInput); input:HookScript("OnEditFocusGained",hintInput); input:HookScript("OnEditFocusLost",hintInput); hintInput()
+ input:HookScript("OnTextChanged",function(self,userInput)
+  hintInput()
+  if userInput and self:HasFocus() and IsShiftKeyDown() and self:GetText():find("|Hitem:",1,true) then api.capture(self:GetText()) end
+ end); input:HookScript("OnEditFocusGained",hintInput); input:HookScript("OnEditFocusLost",hintInput); hintInput()
  local addButton=makeButton(queued,"Add",82,addInput); addButton:SetPoint("TOPRIGHT",-16,-78)
  local queueTitle=labelAt(queued,"QUEUED ITEMS",16,-123,250,20,12,gold)
  local queueScroll,queueContent=scroll(queued); queueScroll:SetPoint("TOPLEFT",12,-147); queueScroll:SetPoint("BOTTOMRIGHT",-27,12)
@@ -395,35 +421,59 @@ function GREEDCreateCouncilWorkspace(root,body,api)
  local desc=labelAt(pp,"",12,-30,950,32,12,muted)
  local people=panel(pp,.075,.085,.105); people:SetPoint("TOPLEFT",8,-72); people:SetPoint("BOTTOMLEFT",8,48)
  local ranks=panel(pp,.075,.085,.105); ranks:SetPoint("TOPLEFT",people,"TOPRIGHT",8,0); ranks:SetPoint("BOTTOMRIGHT",-8,48)
- labelAt(people,"INDIVIDUAL CHARACTERS",16,-10,340,24,13,gold)
- labelAt(people,"Add a character by name. Remove access with X.",16,-38,360,22,12,muted)
+ local peopleTitle=labelAt(people,"COUNCIL MEMBERS",16,-10,340,24,13,gold)
+ local peopleHint=labelAt(people,"Rank grants update automatically. X removes manual access.",16,-38,430,28,12,muted); peopleHint:SetWordWrap(true)
  local nameInput=CreateFrame("EditBox",nil,people,"InputBoxTemplate"); nameInput:SetAutoFocus(false); nameInput:SetPoint("TOPLEFT",20,-68); nameInput:SetPoint("TOPRIGHT",-92,-68); nameInput:SetHeight(30); nameInput:SetMaxLetters(100)
  local function addName() if api.changePolicy("name",nameInput:GetText(),true) then nameInput:SetText(""); nameInput:ClearFocus() end end
  local nameAdd=makeButton(people,"Add",66,addName,true); nameAdd:SetPoint("TOPRIGHT",-14,-68); nameInput:SetScript("OnEnterPressed",addName); nameInput:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
  local ns,nc=scroll(people); ns:SetPoint("TOPLEFT",14,-112); ns:SetPoint("BOTTOMRIGHT",-28,12)
- local noNames=label(people,"No individual characters selected.",13,muted); noNames:SetPoint("TOPLEFT",16,-120)
+ local noNames=label(people,"No council members match the current selections.",13,muted); noNames:SetPoint("TOPLEFT",16,-120)
  labelAt(ranks,"GUILD RANK",16,-10,350,24,13,gold)
  local ranksDesc=labelAt(ranks,"Selected ranks join the council when they are in the raid. Selections are saved per guild.",16,-38,430,40,12,muted); ranksDesc:SetWordWrap(true)
  local rs,rc=scroll(ranks); rs:SetPoint("TOPLEFT",14,-86); rs:SetPoint("BOTTOMRIGHT",-28,12)
  local noRanks=label(ranks,"Waiting for guild roster. Use Refresh roster.",13,muted); noRanks:SetPoint("TOPLEFT",16,-94)
  local back=makeButton(pp,"Back to Settings",142,api.backSettings); back:SetPoint("BOTTOMLEFT",5,4)
  local reload=makeButton(pp,"Refresh roster",128,function() api.requestRoster(); V:RenderPolicy() end); reload:SetPoint("LEFT",back,"RIGHT",8,0)
- local sync=makeButton(pp,"Sync council",130,function() api.syncPolicy() end,true); sync:SetPoint("BOTTOMRIGHT",-5,4)
+ local sync=makeButton(pp,"Sync council",130,function() api.syncPolicy(); V:RenderPolicy() end,true); sync:SetPoint("BOTTOMRIGHT",-5,4)
  local policyHint=label(pp,"Admin / loot-master rights stay unchanged. Changes apply to the next item.",12,muted); policyHint:SetPoint("LEFT",reload,"RIGHT",12,0); policyHint:SetPoint("RIGHT",sync,"LEFT",-8,0)
  function V:RenderPolicy()
   if not pp:IsShown() then return end
-  local policy,available,guild,owner=api.policy(); policy=policy or {names={},ranks={}}
+  local policy,available,guild,owner,members=api.policy(); policy=policy or {names={},ranks={}}; members=members or {}
   desc:SetText((guild or "No guild detected").."  •  "..(owner and "You manage council access" or "Read-only • the GREED owner manages access"))
   enabled(nameAdd,owner and guild); if owner and guild then nameInput:Enable() else nameInput:Disable() end; enabled(sync,owner and guild)
   local pw=math.max(350,people:GetWidth()-43); local rw=math.max(350,ranks:GetWidth()-43)
-  local names={}; for name in pairs(policy.names) do names[#names+1]=name end; table.sort(names)
-  for i,name in ipairs(names) do
+  local byName,names={},{}
+  local function key(name) return (name:match("^[^-]+") or name):lower() end
+  for _,member in pairs(members) do
+   if policy.ranks[member.rank] then
+    local k=key(member.name); local entry={name=member.name,rank=member.rank}; byName[k]=entry; names[#names+1]=entry
+   end
+  end
+  for name in pairs(policy.names) do
+   local k=key(name)
+   local entry=byName[k]
+   if not entry then entry={name=name}; byName[k]=entry; names[#names+1]=entry end
+   entry.manual=name
+  end
+  table.sort(names,function(a,b) return a.name:lower()<b.name:lower() end)
+  peopleTitle:SetText("COUNCIL MEMBERS  •  "..#names)
+  local rosterCount=0; for _ in pairs(members) do rosterCount=rosterCount+1 end
+  peopleHint:SetText(rosterCount==0 and "Waiting for guild roster. Manual entries are shown." or "Rank grants update automatically. X removes manual access.")
+  for i,entry in ipairs(names) do
    local row=self.nameRows[i]
    if not row then
-    row=panel(nc,.11,.12,.14); row.name=label(row,"",13,text); row.name:SetPoint("LEFT",9,0); row.name:SetPoint("RIGHT",-46,0)
-    row.remove=makeButton(row,"X",32,function() api.changePolicy("name",row.value,false) end); row.remove:SetPoint("RIGHT",-5,0); self.nameRows[i]=row
+    row=panel(nc,.11,.12,.14); row.name=label(row,"",13,text); row.name:SetJustifyH("LEFT")
+    row.source=label(row,"",12,gold); row.source:SetJustifyH("RIGHT")
+    row.remove=makeButton(row,"X",32,function() if row.value then api.changePolicy("name",row.value,false) end end); row.remove:SetPoint("RIGHT",-5,0); self.nameRows[i]=row
    end
-   row.value=name; row.name:SetText(name); at(row,nc,0,-(i-1)*35,pw,33); enabled(row.remove,owner); row:Show()
+   row.value=entry.manual; row.name:SetText(entry.name)
+   row.source:SetText(entry.rank and (entry.rank..(entry.manual and " + manual" or "")) or "Manual")
+   row.source:SetTextColor(unpack(entry.rank and gold or muted))
+   at(row,nc,0,-(i-1)*35,pw,33)
+   local sourceW=math.min(180,math.floor(pw*.43)); local reserve=entry.manual and 43 or 10
+   at(row.name,row,9,0,pw-sourceW-reserve-16,33); row.name:SetWordWrap(false)
+   row.source:ClearAllPoints(); row.source:SetPoint("RIGHT",row,"RIGHT",-reserve,0); row.source:SetSize(sourceW,33); row.source:SetWordWrap(false)
+   row.remove:SetShown(entry.manual~=nil); enabled(row.remove,owner and entry.manual~=nil); row:Show()
   end
   hideExtra(self.nameRows,#names); fitScroll(ns,nc,pw,#names*35); noNames:SetShown(#names==0)
   local seen={}; for _,r in ipairs(available) do seen[r]=true end
@@ -446,7 +496,7 @@ function GREEDCreateCouncilWorkspace(root,body,api)
  end
  function V:Layout()
   local width=math.max(1080,body:GetWidth())
-  people:SetWidth(math.floor((width-24)/2)); desc:SetWidth(width-24); ranksDesc:SetWidth(math.max(330,math.floor((width-24)/2)-32))
+  people:SetWidth(math.floor((width-24)/2)); desc:SetWidth(width-24); peopleHint:SetWidth(math.max(330,math.floor((width-24)/2)-32)); ranksDesc:SetWidth(math.max(330,math.floor((width-24)/2)-32))
  end
  function V:Refresh(scan)
   local state=api.snapshot()

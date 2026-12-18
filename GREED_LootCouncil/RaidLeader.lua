@@ -1,7 +1,7 @@
 -- GREED raid preparation: observed auras only, no damage meters.
 local function allowed() return GREEDRaidLeaderAllowed and GREEDRaidLeaderAllowed() end
 local f=CreateFrame("Frame","GREEDRaidLeaderFrame",UIParent,"BackdropTemplate")
-f:Hide(); f:SetSize(1040,650); f:SetPoint("CENTER"); f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+f:Hide(); f:SetSize(1040,650); f:SetPoint("CENTER"); f:SetFrameStrata("FULLSCREEN_DIALOG"); f:SetClampedToScreen(true); f:SetToplevel(true); f:HookScript("OnShow",function() f:Raise() end)
 local function skin(b) b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); b:SetBackdropColor(.13,.14,.17,1); b:SetBackdropBorderColor(.40,.34,.24,1) end
 skin(f); f:SetBackdropColor(.08,.09,.11,1); f:SetBackdropBorderColor(.79,.64,.39,1)
 f:EnableMouse(true); f:SetMovable(true); f:RegisterForDrag("LeftButton"); f:SetScript("OnDragStart",f.StartMoving); f:SetScript("OnDragStop",f.StopMovingOrSizing)
@@ -108,7 +108,7 @@ function GREEDRaidLeaderToggle() if not allowed() then return end; if f:IsShown(
 
 -- Ready check: voluntary group telemetry, scoped to the current check.
 local ready=CreateFrame("Frame","GREEDReadyFrame",UIParent,"BackdropTemplate")
-ready:SetSize(800,440); ready:SetPoint("CENTER",0,100); ready:SetFrameStrata("DIALOG"); ready:SetClampedToScreen(true); skin(ready); ready:SetBackdropColor(.08,.09,.11,1); ready:Hide()
+ready:SetSize(800,440); ready:SetPoint("CENTER",0,100); ready:SetFrameStrata("FULLSCREEN_DIALOG"); ready:SetClampedToScreen(true); ready:SetToplevel(true); ready:HookScript("OnShow",function() ready:Raise() end); skin(ready); ready:SetBackdropColor(.08,.09,.11,1); ready:Hide()
 ready:EnableMouse(true); ready:SetMovable(true); ready:RegisterForDrag("LeftButton"); ready:SetScript("OnDragStart",ready.StartMoving); ready:SetScript("OnDragStop",ready.StopMovingOrSizing)
 resizeWindow(ready,800,230,1600,1400)
 table.insert(UISpecialFrames,"GREEDReadyFrame")
@@ -190,3 +190,4 @@ re:SetScript("OnEvent",function(_,event,a,b,c,d)
  end
 end)
 local tick=0; ready:SetScript("OnUpdate",function(_,dt) tick=tick+dt; if tick>=1 then tick=0; drawReady() end end)
+
