@@ -20,14 +20,13 @@ local function label(parent, text, x,y, template)
  local s=parent:CreateFontString(nil,"OVERLAY",template or "GameFontNormal")
  s:SetPoint("TOPLEFT",x,y); s:SetText(text); s:SetTextColor(.86,.88,.92); local font,sz,flags=s:GetFont(); if font then s:SetFont(font,math.max(sz or 12,14),flags) end; return s
 end
-label(f,"GREED / WOW FOREVER",16,-12):SetTextColor(.79,.64,.39)
-local heading=label(f,"GREED Loot Council",16,-34,"GameFontNormalLarge"); heading:SetTextColor(.92,.78,.52); do local font=heading:GetFont(); if font then heading:SetFont(font,22,"OUTLINE") end end
-local adminNames={["nippy cleric"]=true,["singorn nugtusk"]=true,["nippy"]=true,["singorn"]=true}
+local heading=label(f,"GREED Loot Council",16,-14,"GameFontNormalLarge"); heading:SetTextColor(.92,.78,.52); do local font=heading:GetFont(); if font then heading:SetFont(font,22,"OUTLINE") end end
+local adminNames={["nippy cleric"]=true,["nippy slippy"]=true,["singorn nugtusk"]=true,["nippy"]=true,["singorn"]=true}
 local function nameKey(name)
  if type(name)=="string" then local base=name:match("^[^-]+"); if base then return base:lower():gsub("^%s+",""):gsub("%s+$","") end end
 end
 local function ownerName(name)
- local k=nameKey(name); return k=="nippy" or k=="nippy cleric"
+ local k=nameKey(name); return k=="nippy" or k=="nippy cleric" or k=="nippy slippy"
 end
 local function isAdminName(name)
  if type(name)~="string" then return false end
@@ -40,9 +39,9 @@ local function isMaster()
  return isAdminName(name) or isAdminName(full)
 end
 function GREEDRaidLeaderAllowed() return isMaster() end
-local controls={}
+local workspace={rolls={},rollAsked=false,batch={awarded=0,skipped=0,started=false},usedBags={}}
 local body=CreateFrame("Frame",nil,f)
-body:SetPoint("TOPLEFT",12,-108); body:SetPoint("BOTTOMRIGHT",-12,12)
+body:SetPoint("TOPLEFT",12,-88); body:SetPoint("BOTTOMRIGHT",-12,12)
 local function greedScrollTheme(frame)
  local bar=frame.ScrollBar or (frame.GetName and frame:GetName() and _G[frame:GetName().."ScrollBar"])
  if not bar then return end
@@ -81,20 +80,11 @@ local minimize=button(f,"_",824,-10,28,function()
  if grip then grip:SetShown(not mini) end
  body:SetShown(not mini)
  if f.tabs then f.tabs:SetShown(isMaster() and not mini) end
- if f.extra then f.extra:SetShown(not mini and f.page~="Loot Council") end
- if not mini and f.page and f.page~="Loot Council" then body:Hide() end
+ if f.extra then f.extra:SetShown(not mini and f.page~="Loot Council" and f.page~="Loot Queue" and f.page~="Council Members") end
+ body:SetShown(not mini and f.page=="Loot Council")
+ if workspace.view then workspace.view.queuePage:SetShown(not mini and f.page=="Loot Queue" and isMaster()); workspace.view.policyPage:SetShown(not mini and f.page=="Council Members" and isMaster()); workspace.view:Refresh() end
 end)
 minimize:ClearAllPoints(); minimize:SetPoint("RIGHT",close,"LEFT",-6,0)
-local item=CreateFrame("EditBox",nil,body,"InputBoxTemplate")
-item:SetSize(540,28); item:SetPoint("TOPLEFT",8,-8); item:SetAutoFocus(false)
-local status=label(body,"No active loot session",8,-48)
-local rows={}
-local comparison=label(body,"Select a candidate to compare equipment",12,-358)
-comparison:ClearAllPoints(); comparison:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",12,80); comparison:SetWidth(850); comparison:SetJustifyH("LEFT")
-local icon=body:CreateTexture(nil,"ARTWORK"); icon:SetSize(32,32); icon:SetPoint("TOPLEFT",570,-6); icon:Hide()
-local itemHover=CreateFrame("Button",nil,body); itemHover:SetAllPoints(icon)
-itemHover:SetScript("OnEnter",function(self) local link=item:GetText(); if link:find("|Hitem:",1,true) then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink(link); GameTooltip:Show() end end)
-itemHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
 local function safeItemInfo(query)
  local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
  if type(fn)=="function" then
@@ -110,59 +100,25 @@ local function lootIcon(link)
 end
 local lootQueue={}
 local captureLink
-local function insertLootLink(link)
+local refresh
+local function insertLootLink(link,source,bagKey)
  if not isMaster() then return false end
  if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
- item:SetText(link)
- icon:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
- item:ClearFocus()
+ if #lootQueue>=40 then print("GREED: Loot queue full (40 items)."); return false end
+ if bagKey then
+  if workspace.usedBags[bagKey] then return false end
+  for _,entry in ipairs(lootQueue) do if entry.bagKey==bagKey then return false end end
+ end
+ lootQueue[#lootQueue+1]={link=link,source=source or "Manual",bagKey=bagKey}
+ if refresh then refresh() end
  return true
 end
-item:SetScript("OnReceiveDrag",function()
- local kind,id,link=GetCursorInfo()
- if kind=="item" and (captureLink or insertLootLink)(link or select(2,safeItemInfo(id))) then ClearCursor() end
-end)
-itemHover:RegisterForClicks("LeftButtonUp")
-itemHover:SetScript("OnReceiveDrag",function()
- local kind,id,link=GetCursorInfo()
- if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() end
-end)
-itemHover:SetScript("OnClick",function()
- local kind,id,link=GetCursorInfo()
- if kind=="item" and insertLootLink(link or select(2,safeItemInfo(id))) then ClearCursor() else item:SetFocus() end
-end)
--- Do not replace Blizzard global item-click or chat-link handlers; use the dedicated loot input and drag/drop.
-item:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-item:SetScript("OnEnterPressed",function(self) insertLootLink(self:GetText()); self:ClearFocus() end)
-item:SetScript("OnTextChanged",function(self)
- local link=self:GetText()
- if link:find("|Hitem:",1,true) then icon:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark") end
-end)
-do
- local itemHint=item:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
- itemHint:SetPoint("LEFT",item,"LEFT",5,0)
- itemHint:SetPoint("RIGHT",item,"RIGHT",-5,0)
- itemHint:SetJustifyH("LEFT")
- itemHint:SetTextColor(.65,.68,.73)
- itemHint:SetText('Awaiting item to roll "Shift Click an item"')
- local function updateItemHint()
-  itemHint:SetShown(item:GetText()=="" and not item:HasFocus())
- end
- item:HookScript("OnTextChanged",updateItemHint)
- item:HookScript("OnEditFocusGained",updateItemHint)
- item:HookScript("OnEditFocusLost",updateItemHint)
- item:HookScript("OnShow",updateItemHint)
- updateItemHint()
-end
-local headers={{"Character",12},{"Request",265},{"Equipped gear",390}}
-local headerLabels={}
-for i,h in ipairs(headers) do headerLabels[i]=label(body,h[1],h[2],-78); headerLabels[i]:SetTextColor(.79,.64,.39) end
 local function groupChannel()
  if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
 end
 local function identityKey(name)
  local k=nameKey(name)
- if k=="nippy cleric" then return "nippy" end
+ if k=="nippy cleric" or k=="nippy slippy" then return "nippy" end
  if k=="singorn nugtusk" then return "singorn" end
  return k
 end
@@ -187,8 +143,6 @@ end
 local gear={}
 local votes={}
 local selected
-local offset=0
-local function pageSize() return math.max(1,math.floor((f:GetHeight()-300)/30)) end
 local sessionLink
 local incoming
 local host
@@ -216,6 +170,128 @@ local function short(n) return identityKey(n) end
 local function mine() return UnitName("player") end
 local function isMe(name) local key=identityKey(name); return key~=nil and key==identityKey(mine()) end
 local function council(n) return n and (liveCouncil[short(n)] or (host and short(n)==short(host))) end
+function workspace.owner()
+ return ownerName(mine()) or (UnitFullName and ownerName(UnitFullName("player")))
+end
+function workspace.guild()
+ return GetGuildInfo and GetGuildInfo("player")
+end
+function workspace.policy()
+ local guild=workspace.guild()
+ if not guild or not GREEDLootDB then return nil end
+ GREEDLootDB.councilPolicies=GREEDLootDB.councilPolicies or {}
+ local p=GREEDLootDB.councilPolicies[guild]
+ if not p then
+  p={names={},ranks={}}
+  -- Import the existing local council only once, without changing admin overrides.
+  for n,enabled in pairs(GREEDLootDB.council or {}) do if enabled then p.names[n]=true end end
+  GREEDLootDB.councilPolicies[guild]=p
+ end
+ p.names=p.names or {}; p.ranks=p.ranks or {}
+ return p
+end
+function workspace.guildRoster()
+ local members,ranks,seen={}, {}, {}
+ local function addRank(r)
+  if type(r)=="string" and r~="" and not seen[r] then seen[r]=true; ranks[#ranks+1]=r end
+ end
+ if GuildControlGetNumRanks and GuildControlGetRankName then
+  for i=1,(GuildControlGetNumRanks() or 0) do addRank(GuildControlGetRankName(i)) end
+ end
+ if GetNumGuildMembers and GetGuildRosterInfo then
+  for i=1,(GetNumGuildMembers() or 0) do
+   local name,rank=GetGuildRosterInfo(i)
+   if name and rank and short(name) then members[short(name)]={name=name,rank=rank}; addRank(rank) end
+  end
+ end
+ return members,ranks
+end
+function workspace.requestRoster()
+ if not workspace.guild() then return end
+ local fn=(C_GuildInfo and C_GuildInfo.GuildRoster) or GuildRoster
+ if fn then pcall(fn) end
+end
+function workspace.eligibleCouncil()
+ local out={}
+ local p=workspace.policy()
+ if not p then
+  for name,v in pairs(GREEDLootDB and GREEDLootDB.council or {}) do if v and raidUnit(name) then out[short(name)]=true end end
+  return out
+ end
+ local members=workspace.guildRoster()
+ for name,r in pairs(members) do if p.ranks[r.rank] and raidUnit(name) then out[name]=true end end
+ for name,v in pairs(p.names) do if v and short(name) and raidUnit(name) then out[short(name)]=true end end
+ return out
+end
+function workspace.policySend()
+ if not workspace.owner() or not workspace.guild() or not IsInGuild() then return end
+ local p=workspace.policy(); if not p then return end
+ local entries={}
+ for kind,set in pairs({N=p.names,R=p.ranks}) do
+  for val,enabled in pairs(set) do if enabled and type(val)=="string" and #val<=120 and not val:find("[%c|]") then entries[#entries+1]=kind.."\t"..val end end
+ end
+ table.sort(entries)
+ if #entries>100 then print("GREED: Council policy exceeds sync limit."); return end
+ workspace.policySerial=(workspace.policySerial or 0)+1
+ local id=tostring(time()).."-"..workspace.policySerial
+ if not send("POLSTART\t"..id.."\t"..#entries,"GUILD") then return end
+ -- Send a small number of entries per packet to limit addon-channel traffic.
+ local packet=""
+ for _,entry in ipairs(entries) do
+  if #packet+#entry+1>175 then if not send("POLROWS\t"..id.."\t"..packet,"GUILD") then return end; packet="" end
+  packet=packet..(packet~="" and "\t" or "")..entry
+ end
+ if packet~="" and not send("POLROWS\t"..id.."\t"..packet,"GUILD") then return end
+ send("POLEND\t"..id.."\t0","GUILD")
+end
+function workspace.policyMessage(op,id,data,author)
+ if op=="POLREQ" then
+  if workspace.owner() and not isMe(author) and (not workspace.lastPolicySend or GetTime()-workspace.lastPolicySend>5) then workspace.lastPolicySend=GetTime(); workspace.policySend() end
+  return true
+ end
+ if op~="POLSTART" and op~="POLROWS" and op~="POLEND" then return false end
+ if not ownerName(author) or isMe(author) or not workspace.guild() then return true end
+ if op=="POLSTART" then
+  local n=tonumber(data); if n and n>=0 and n<=100 and n%1==0 then workspace.incomingPolicy={id=id,guild=workspace.guild(),count=n,received=0,names={},ranks={},at=GetTime()} end
+ else
+  local p=workspace.incomingPolicy
+  if not p or p.id~=id or p.guild~=workspace.guild() or GetTime()-p.at>30 then return true end
+  if op=="POLROWS" then
+   for kind,value in data:gmatch("([NR])\t([^\t]+)") do
+    if not value or #value>120 or value:find("[%c|]") then workspace.incomingPolicy=nil; return true end
+    local set=kind=="N" and p.names or p.ranks
+    if not set[value] then set[value]=true; p.received=p.received+1 end
+   end
+  elseif op=="POLEND" then
+   workspace.incomingPolicy=nil
+   if p.received==p.count and GREEDLootDB then
+    GREEDLootDB.councilPolicies=GREEDLootDB.councilPolicies or {}
+    GREEDLootDB.councilPolicies[p.guild]={names=p.names,ranks=p.ranks}
+    if refresh then refresh() end
+   end
+  end
+ end
+ return true
+end
+function workspace.changePolicy(kind,value,enabled)
+ if not workspace.owner() or type(value)~="string" then return false end
+ value=value:match("^%s*(.-)%s*$")
+ if value=="" or #value>120 or value:find("[%c|]") then return false end
+ local p=workspace.policy(); if not p then return false end
+ local set=kind=="rank" and p.ranks or p.names
+ if enabled and kind=="name" then
+  for n in pairs(set) do if short(n)==short(value) then return false end end
+ end
+ if enabled then
+  local count=0; for _ in pairs(p.names) do count=count+1 end; for _ in pairs(p.ranks) do count=count+1 end
+  if count>=100 then print("GREED: Council selection limit reached."); return false end
+ end
+ set[value]=enabled and true or nil
+ -- Persist locally immediately; publish only the completed snapshot.
+ workspace.policySend()
+ if refresh then refresh() end
+ return true
+end
 local slotMap={INVTYPE_HEAD={1},INVTYPE_NECK={2},INVTYPE_SHOULDER={3},INVTYPE_CLOAK={15},INVTYPE_CHEST={5},INVTYPE_ROBE={5},INVTYPE_WRIST={9},INVTYPE_HAND={10},INVTYPE_WAIST={6},INVTYPE_LEGS={7},INVTYPE_FEET={8},INVTYPE_FINGER={11,12},INVTYPE_TRINKET={13,14},INVTYPE_WEAPON={16,17},INVTYPE_2HWEAPON={16,17},INVTYPE_WEAPONMAINHAND={16},INVTYPE_WEAPONOFFHAND={17},INVTYPE_SHIELD={17},INVTYPE_HOLDABLE={17},INVTYPE_RANGED={18},INVTYPE_RANGEDRIGHT={18},INVTYPE_THROWN={18},INVTYPE_RELIC={18},INVTYPE_BODY={4},INVTYPE_TABARD={19}}
 local function slotsFor(link)
  if not link then return end
@@ -237,7 +313,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.4.3"
+local version="1.5.0"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
@@ -257,7 +333,6 @@ local function guildVersionCheck()
 end
 local active=false
 local test=false
-local refresh
 local updateRollUI
 local function links(value)
  local out={}; for link in (value or ""):gmatch("(|Hitem:[^|]+|h.-|h)") do out[#out+1]=link end; return out
@@ -288,159 +363,130 @@ end
 body:HookScript("OnHide",hideTips)
 f:HookScript("OnHide",hideTips)
 local lastCaptured,lastCaptureTime
+function workspace.candidateName(name)
+ local unit=raidUnit(name)
+ return unit and UnitName(unit) or name
+end
+function workspace.names()
+ local all,seen={},{}
+ local function add(name)
+  if not name then return end
+  local key=short(name)
+  if key and not seen[key] then seen[key]=true; all[#all+1]=name end
+ end
+ if active and not test then
+  if IsInRaid() then for i=1,GetNumGroupMembers() do add(UnitName("raid"..i)) end
+  else add(mine()); for i=1,GetNumSubgroupMembers() do add(UnitName("party"..i)) end end
+ end
+ for name in pairs(responses) do add(workspace.candidateName(name)) end
+ return all
+end
+function workspace.canHost()
+ return isMaster() and active and (test or (host and isMe(host)))
+end
+function workspace.canVote()
+ return active and ((test and isMaster()) or (not test and council(mine())))
+end
+function workspace.voteCount(name)
+ local n=0
+ for _,candidate in pairs(ballots) do if candidate==short(name) then n=n+1 end end
+ return n
+end
 captureLink=function(link)
  if not isMaster() then return false end
  if type(link)~="string" or not link:find("|Hitem:",1,true) then return false end
  if link==lastCaptured and lastCaptureTime and GetTime()-lastCaptureTime<.15 then return true end
  lastCaptured=link; lastCaptureTime=GetTime()
- if active and not test then if #lootQueue>=40 then print("GREED: Loot queue full."); return true end; lootQueue[#lootQueue+1]=link; if refresh then refresh() end; return true end
- return insertLootLink(link)
+ return insertLootLink(link,"Shift-click")
 end
 local queue,pending={},nil
 local function enqueue(name)
- if not isMaster() or not active or test or responses[name]=="-" then return end
+ if not isMaster() or not active or test or not responses[name] or responses[name]=="-" then return end
+ if gear[name] and gear[name]:find("|Hitem:",1,true) then return end
  if isMe(name) then gear[name]=equipped(sessionLink or incoming,"player"); return end
- if pending and pending.name==name then return end
+ if pending and pending.name==name and pending.store==gear then return end
  for _,q in ipairs(queue) do if q.name==name then return end end
  queue[#queue+1]={name=name,link=sessionLink,session=sessionID,store=gear}; gear[name]="Queued"
 end
-local function scrollResponses(self,delta)
- offset=offset-delta*3; refresh()
-end
-body:EnableMouseWheel(true); body:SetScript("OnMouseWheel",scrollResponses)
 refresh=function()
- local names={}
- for name in pairs(responses) do names[#names+1]=name end
- table.sort(names,function(a,b) local rank={["++"]=1,["+"]=2,["OS"]=3,["-"]=4}; local x,y=rank[responses[a]] or 5,rank[responses[b]] or 5; if x==y then return a<b end return x<y end)
- local count=pageSize()
- offset=math.max(0,math.min(offset,math.max(0,#names-count)))
- for i=count+1,#rows do rows[i]:Hide() end
- for i=1,count do
-  if not rows[i] then
-   local b=button(body,"",8,-100-(i-1)*30,860,function(self) selected=self.candidate; if not test and selected and (not gear[selected] or not gear[selected]:find("|Hitem:",1,true)) then enqueue(selected) end; refresh() end)
-   b.cols={}
-   for j,x in ipairs({32,257,382}) do local t=label(b,"",x,-6); t:SetWidth(({215,115,370,90})[j]); t:SetJustifyH("LEFT"); t:SetWordWrap(false); b.cols[j]=t end
-   b.classIcon=b:CreateTexture(nil,"ARTWORK"); b.classIcon:SetSize(20,20); b.classIcon:SetPoint("LEFT",6,0)
-   b.requestHover=CreateFrame("Button",nil,b); b.requestHover:SetPoint("TOPLEFT",250,0); b.requestHover:SetSize(125,30)
-   b.requestHover:SetScript("OnEnter",function(self) local n=notes[b.candidate]; if n and n~="" then GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:AddLine("Response note",.92,.74,.43); GameTooltip:AddLine(n,1,1,1,true); GameTooltip:Show() end end)
-   b.requestHover:SetScript("OnLeave",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)
-   b.requestHover:SetScript("OnClick",function() selected=b.candidate; refresh() end)
-   b.gearParts={}
-   for k=1,2 do
-    local part=CreateFrame("Button",nil,b)
-    part:SetHeight(28); part:SetFrameLevel(b:GetFrameLevel()+5); part:EnableMouse(true)
-    part.text=label(part,"",0,-5); part.text:SetJustifyH("LEFT"); part.text:SetWordWrap(false)
-    part:RegisterForClicks("LeftButtonUp")
-    part:SetScript("OnEnter",function(self)
-     if not pinnedLink then showGearTip(self,self.link) end
-    end)
-    part:SetScript("OnLeave",function() if not pinnedLink then gearTip:Hide() end end)
-    part:SetScript("OnHide",function(self) if gearTip:GetOwner()==self then hideTips() end end)
-    part:SetScript("OnClick",function(self)
-     if not self.link then return end
-     if pinnedLink==self.link and gearTip:GetOwner()==self then hideTips(); return end
-     pinnedLink=self.link
-     showGearTip(self,self.link)
-    end)
-    b.gearParts[k]=part
-   end
-   b:EnableMouseWheel(true); b:SetScript("OnMouseWheel",scrollResponses)
-   b.requestHover:EnableMouseWheel(true); b.requestHover:SetScript("OnMouseWheel",scrollResponses)
-   for _,part in ipairs(b.gearParts) do part:EnableMouseWheel(true); part:SetScript("OnMouseWheel",scrollResponses) end
-   rows[i]=b
-   b:SetWidth(f:GetWidth()-270)
-   b.cols[3]:SetWidth(f:GetWidth()-760)
-  end
-  local name=names[i+offset]
-  rows[i].candidate=name
-  rows[i]:SetShown(name~=nil)
-  local b=rows[i]
-  b:SetBackdropColor(selected==name and .25 or .10,selected==name and .21 or .11,selected==name and .14 or .14,1)
-  if name then
-   local class=classFor(name); local c=class and RAID_CLASS_COLORS[class]
-   b.cols[1]:SetText(name); b.cols[1]:SetTextColor(c and c.r or .9,c and c.g or .9,c and c.b or .9)
-   local coords=class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
-   if coords then b.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"); b.classIcon:SetTexCoord(unpack(coords)); b.classIcon:Show() else b.classIcon:Hide() end
-   local req=responses[name]; b.cols[2]:SetText((req=="++" and "++ BiS" or req=="+" and "+ Upgrade" or req=="-" and "Pass" or req)..(notes[name] and notes[name]~="" and " *" or ""))
-   if req=="++" then b.cols[2]:SetTextColor(.48,.86,.61) elseif req=="+" then b.cols[2]:SetTextColor(.9,.7,.36) else b.cols[2]:SetTextColor(.65,.68,.73) end
-   local value=gear[name] or "Unavailable"
-   local first,second=value:match("^(.-) / (.+)$")
-   local parts=first and {first,second} or {value}
-   b.cols[3]:SetText("")
-   local width=math.max(40,b:GetWidth()-400)
-   local x=382
-   local gap=12
-   for k,part in ipairs(b.gearParts) do
-    local v=parts[k]
-    local newLink=links(v)[1]; if part.link~=newLink and gearTip:GetOwner()==part then hideTips() end
-    part.link=newLink; part.text:SetText(v or "")
-    part.text:SetWidth(0)
-    local natural=math.ceil(part.text:GetStringWidth())+6
-    local available=math.max(1,382+width-x)
-    local limit=(k==1 and #parts==2) and math.max(1,(width-gap)/2) or available
-    local actual=math.max(1,math.min(natural,limit,available))
-    part:ClearAllPoints(); part:SetPoint("TOPLEFT",b,"TOPLEFT",x,0)
-    part:SetWidth(actual); part.text:SetWidth(math.max(1,actual-4))
-    part:SetShown(v~=nil)
-    x=x+actual+gap
-   end
-  end
- end
- comparison:SetText(selected and ("Selected: "..selected.."\nEquipped: "..(gear[selected] or "Unavailable").."\nRequested: "..(sessionLink or item:GetText())..(duplicate(selected) and "\nAlready equipped" or "")) or "Select a candidate to compare equipment")
- local texture=lootIcon(item:GetText()); icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
+ if workspace.view then workspace.view:Refresh() end
  if updateRollUI then updateRollUI() end
- status:SetText((test and "TEST SESSION" or active and "Loot session active" or "No active loot session").."  /  "..#names.." responses"..(#names>count and ("  |  "..(offset+1).."-"..math.min(offset+count,#names).." / "..#names) or ""))
 end
 local function announce()
- if active and not test then print("GREED: Finish the current item first."); return end
- if not groupChannel() then print("GREED: Join a party or raid first."); return end
- if not leader() then print("GREED: Raid leader or assistant required."); return end
- local link=item:GetText()
- if not link:find("|Hitem:",1,true) then print("GREED: Paste an item link first."); return end
- responses={}; notes={}; gear={}; votes={}; ballots={}; selected=nil; offset=0; sessionLink=link; incoming=link; host=mine(); sessionID=tostring(time()).."-"..tostring(math.random(1000,9999)); liveCouncil={}; for n in pairs(GREEDLootDB.council) do liveCouncil[short(n)]=true end; active=true; test=false; refresh()
- send("START\t"..sessionID.."\t"..link)
- for n in pairs(liveCouncil) do send("COUNCIL\t"..sessionID.."\t"..n) end
- SendChatMessage("[GREED] "..link.." - + Upgrade / ++ BiS / - Pass",groupChannel())
+ if not isMaster() then return false end
+ if active and not test then print("GREED: Finish the current item first."); return false end
+ if not groupChannel() then print("GREED: Join a party or raid first."); return false end
+ if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then print("GREED: Chat is unavailable right now."); return false end
+ local entry=lootQueue[1]
+ if not entry then print("GREED: Add an item to the Loot Queue first."); return false end
+ local link=entry.link
+ local id=tostring(time()).."-"..tostring(math.random(100000,999999))
+ local message="[GREED] "..link.." - + Upgrade / ++ BiS / - Pass"
+ if #message>255 then print("GREED: Item link too long to announce."); return false end
+ -- The chat announcement is retained for older clients.
+ if not pcall(SendChatMessage,message,groupChannel()) then print("GREED: Unable to announce item."); return false end
+ table.remove(lootQueue,1)
+ if entry.bagKey then workspace.usedBags[entry.bagKey]=true end
+ if not workspace.batch.started then workspace.batch={awarded=0,skipped=0,started=true} end
+ responses={}; notes={}; gear={}; votes={}; ballots={}; selected=nil; sessionLink=link; incoming=link; host=mine(); sessionID=id; liveCouncil={}; queue={}; workspace.rolls={}; workspace.rollAsked=false; workspace.rollTargets=nil
+ liveCouncil=workspace.eligibleCouncil()
+ active=true; test=false
+ if not send("START\t"..sessionID.."\t"..link) then print("GREED: Addon sync unavailable; raid chat responses still work.") end
+ do
+  local packet=""
+  for n in pairs(liveCouncil) do
+   if #packet+#n+1>175 then send("COUNCILSET\t"..sessionID.."\t"..packet); packet="" end
+   packet=packet..(packet~="" and "\t" or "")..n
+  end
+  if packet~="" then send("COUNCILSET\t"..sessionID.."\t"..packet) end
+ end
+ if workspace.page then workspace.page("Loot Council") end
+ refresh()
+ return true
 end
-controls[#controls+1]=button(body,"Announce",630,-6,110,announce)
-controls[#controls+1]=button(body,"End session",750,-6,110,function() if not isMaster() then return end; if not test and active and sessionID and isMe(host) then send("END\t"..sessionID) end; active=false; test=false; incoming=nil; refresh() end)
-button(body,"Previous",8,-425,85,function() offset=offset-pageSize(); refresh() end)
-button(body,"Next",98,-425,85,function() offset=offset+pageSize(); refresh() end)
 local function clearLoot()
  active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
- responses={}; notes={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil; offset=0
- item:SetText(""); if #lootQueue>0 then insertLootLink(table.remove(lootQueue,1)) end; hideTips(); refresh()
+ responses={}; notes={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil
+ workspace.rolls={}; workspace.rollAsked=false; workspace.rollTargets=nil
+ hideTips(); refresh()
+end
+function workspace.endSession()
+ if not workspace.canHost() then return end
+ if not test and sessionID then send("END\t"..sessionID) end
+ if not test then workspace.batch.skipped=workspace.batch.skipped+1 end
+ workspace.batch.started=false; clearLoot()
 end
 local function recordAward(custom)
- if not isMaster() then return end
- if not active then print("GREED: No active loot session."); return end
+ if not workspace.canHost() then print("GREED: Only the admin who started this roll can reward it."); return end
  if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
- if not test and (not leader() or not isMe(host)) then print("GREED: Only the admin who started this roll can award it."); return end
- if not test then
+ local advance=not test
+ if advance then
   if not groupChannel() or not sessionLink then print("GREED: Missing group or loot item."); return end
-  GREEDLootDB.history=GREEDLootDB.history or {}
-  table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time(),message=custom})
+  if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then print("GREED: Chat is unavailable right now."); return end
   local announcement="[GREED] Award recorded: "..sessionLink.." -> "..selected
   if custom and custom~="" then announcement=announcement.." - "..custom end
-  if #announcement>255 then print("GREED: Winner message too long."); table.remove(GREEDLootDB.history); return end
-  SendChatMessage(announcement,groupChannel())
-  send("END\t"..sessionID)
+  if #announcement>255 then print("GREED: Winner message too long."); return end
+  if not pcall(SendChatMessage,announcement,groupChannel()) then print("GREED: Could not announce reward."); return end
+  GREEDLootDB.history=GREEDLootDB.history or {}
+  table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time(),message=custom})
+  if sessionID then send("END\t"..sessionID) end
+  workspace.batch.awarded=workspace.batch.awarded+1
  end
  clearLoot()
-end
-local function rewardButton(text,x,fn)
- local reward=button(body,text,x,-425,155,fn)
- local function rest(self)
-  self:SetBackdropColor(.70,.50,.22,1)
-  self:SetBackdropBorderColor(.95,.78,.44,1)
+ if advance then
+  if #lootQueue>0 then announce() else workspace.batch.started=false; refresh() end
  end
- rest(reward)
- reward:GetFontString():SetTextColor(.09,.07,.04)
- reward:SetScript("OnEnter",function(self) self:SetBackdropColor(.86,.66,.32,1); self:SetBackdropBorderColor(1,.86,.55,1) end)
- reward:SetScript("OnLeave",rest)
- controls[#controls+1]=reward
 end
-rewardButton("Reward Item",290,function() recordAward() end)
+function workspace.select(name)
+ selected=name
+ if name and responses[name] and responses[name]~="-" and not gear[name] then enqueue(name) end
+ refresh()
+end
+function workspace.reward(name)
+ if not workspace.canHost() then return end
+ if name then selected=name end
+ recordAward()
+end
 local awardDialog=CreateFrame("Frame",nil,f,"BackdropTemplate")
 awardDialog:SetSize(490,165); awardDialog:SetPoint("CENTER"); awardDialog:SetFrameStrata("DIALOG"); awardDialog:EnableMouse(true)
 awardDialog:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1}); awardDialog:SetBackdropColor(.08,.09,.11,1); awardDialog:SetBackdropBorderColor(.79,.64,.39,1)
@@ -458,30 +504,38 @@ button(awardDialog,"Confirm award",14,-115,150,confirmAward)
 button(awardDialog,"Cancel",175,-115,100,function() awardDialog:Hide() end)
 awardInput:SetScript("OnEscapePressed",function() awardDialog:Hide() end); awardInput:SetScript("OnEnterPressed",confirmAward)
 awardDialog:Hide()
-rewardButton("Reward + Message",451,function()
+function workspace.rewardMessage(name)
+ if not workspace.canHost() then return end
+ if name then selected=name end
  if not isMaster() then return end
  if not active then print("GREED: No active loot session."); return end
  if not selected or not responses[selected] or responses[selected]=="-" then print("GREED: Select an eligible candidate first."); return end
  if not test and (not leader() or not isMe(host)) then print("GREED: Only the admin who started this roll can award it."); return end
  awardSession=sessionID; awardWinner=selected; awardStore=responses; awardTitle:SetText("Winner: "..selected.."\nAdd a custom raid announcement:"); awardInput:SetText("Congratulations!"); awardDialog:Show(); awardInput:SetFocus(); awardInput:HighlightText()
-end)
-controls[#controls+1]=button(body,"Clear",188,-425,90,function()
- if not isMaster() then return end
- if active and not test and isMe(host) and sessionID then send("END\t"..sessionID) end
- clearLoot()
-end)
+end
 -- Fallback for bag implementations that do not call either link handler.
 local function bagShiftClick(self)
- if not wantsLink() or not IsShiftKeyDown() then return end
+ if not isMaster() or not f:IsShown() or mini or (f.page~="Loot Council" and f.page~="Loot Queue") or not IsShiftKeyDown() then return end
+ if ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow() then return end
  local bag=self.GetBagID and self:GetBagID()
  if bag==nil and self:GetParent() and self:GetParent().GetID then bag=self:GetParent():GetID() end
  local slot=self.GetID and self:GetID()
  if bag==nil or not slot then return end
  local getter=(C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
- if getter then local ok,link=pcall(getter,bag,slot); if ok and link then captureLink(link) end end
+ if getter then local ok,link=pcall(getter,bag,slot); if ok and link and captureLink(link) then if workspace.view then workspace.view:ClearCapturedInput(link) end; if not active and workspace.page then workspace.page("Loot Queue") end end end
 end
 if hooksecurefunc and ContainerFrameItemButton_OnModifiedClick then
  hooksecurefunc("ContainerFrameItemButton_OnModifiedClick",bagShiftClick)
+end
+if hooksecurefunc and ChatEdit_InsertLink then
+ hooksecurefunc("ChatEdit_InsertLink",function(link)
+  if not isMaster() or not f:IsShown() or mini or (f.page~="Loot Council" and f.page~="Loot Queue") then return end
+  if ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow() then return end
+  if captureLink(link) then
+   if workspace.view then workspace.view:ClearCapturedInput(link) end
+   if not active and workspace.page then workspace.page("Loot Queue") end
+  end
+ end)
 end
 local raidAnnouncement={}
 do
@@ -534,11 +588,72 @@ local function permissions()
  local allowed=isMaster()
  raidLeaderButton:SetShown(allowed)
  raidAnnouncement.permissions()
- for _,control in ipairs(controls) do control:SetShown(allowed) end
- item:EnableMouse(allowed)
- if allowed then item:Enable() else item:ClearFocus(); item:Disable(); awardDialog:Hide() end
+ if not allowed then awardDialog:Hide() end
+ if workspace.view then workspace.view:Permissions(allowed) end
  if f.tabs then f.tabs:SetShown(allowed and not mini) end
- if not allowed and not mini then f.page="Loot Council"; if f.extra then f.extra:Hide() end; body:Show() end
+ if not allowed and not mini then f.page="Loot Council"; if f.extra then f.extra:Hide() end; if workspace.view then workspace.view.queuePage:Hide(); workspace.view.policyPage:Hide() end; body:Show() end
+end
+function workspace.setResponse(name,req,note)
+ if not name then return end
+ responses[name]=req; notes[name]=note or ""
+ if req=="-" then
+  for voter,candidate in pairs(ballots) do if candidate==short(name) then ballots[voter]=nil end end
+ else if isMaster() then enqueue(name) end; if isMe(name) then gear[name]=equipped(sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[name]) end end end
+ refresh()
+end
+function workspace.override(name,req)
+ if not workspace.canHost() or not name or (not test and not raidUnit(name)) or not ({["++"]=true,["+"]=true,OS=true,["-"]=true})[req] then return end
+ workspace.setResponse(name,req,notes[name])
+ if not test and sessionID then send("RESPSET\t"..sessionID.."\t"..name.."\t"..req) end
+end
+function workspace.vote(name)
+ if not name or not workspace.canVote() or not responses[name] or responses[name]=="-" then return end
+ local voter=short(mine()); local candidate=short(name)
+ local value=ballots[voter]==candidate and "-" or candidate
+ if not test and (not sessionID or not send("VOTE\t"..sessionID.."\t"..value)) then print("GREED: Vote could not be sent."); return end
+ ballots[voter]=value~="-" and value or nil; refresh()
+end
+function workspace.rollAction(kind,name)
+ if not workspace.canHost() then return end
+ if not test and (not groupChannel() or InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown())) then print("GREED: Roll controls unavailable right now."); return end
+ if kind=="clear" or kind=="generate" or kind=="all" then
+  workspace.rolls={}; workspace.rollAsked=false; workspace.rollTargets=nil
+  if not test and sessionID then send("ROLLCLEAR\t"..sessionID.."\t0") end
+ end
+ if kind=="one" or kind=="all" then
+  if not test and not groupChannel() then return end
+  if kind=="all" then workspace.rollAsked=true; workspace.rollTargets=nil
+  else
+   if not name then return end
+   if not workspace.rollAsked then workspace.rollTargets={} end
+   workspace.rollAsked=true
+   if workspace.rollTargets then workspace.rollTargets[short(name)]=true end
+   workspace.rolls[name]=nil
+   if not test and sessionID then send("ROLLRESET\t"..sessionID.."\t"..name) end
+  end
+  if not test then pcall(SendChatMessage,"[GREED] "..(name and (name..", please /roll 1-100") or "Everyone please /roll 1-100").." for "..sessionLink,groupChannel()) end
+ elseif kind=="generate" then
+  for _,n in ipairs(workspace.names()) do
+   if responses[n] and responses[n]~="-" then
+    local value=math.random(1,100); workspace.rolls[n]={value=value,generated=true}
+    if not test and sessionID then send("ROLLVAL\t"..sessionID.."\t"..n.."\t"..value.."\tG") end
+   end
+  end
+ end
+ refresh()
+end
+function workspace.systemRoll(message)
+ if not workspace.canHost() or not workspace.rollAsked or test or type(message)~="string" then return end
+ local plain=message:gsub("|Hplayer:[^|]+|h%[(.-)%]|h","%1"):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+ local name,value,lo,hi=plain:match("^(.+) rolls (%d+) %((%d+)%-(%d+)%)$")
+ if not name or tonumber(lo)~=1 or tonumber(hi)~=100 then return end
+ value=tonumber(value); if not value or value<1 or value>100 or not raidUnit(name) then return end
+ name=workspace.candidateName(name)
+ if workspace.rollTargets and not workspace.rollTargets[short(name)] then return end
+ if workspace.rolls[name] then return end
+ workspace.rolls[name]={value=value}
+ if sessionID then send("ROLLVAL\t"..sessionID.."\t"..name.."\t"..value.."\tP") end
+ refresh()
 end
 local events=CreateFrame("Frame")
 local nextInspect=0
@@ -576,6 +691,8 @@ events:RegisterEvent("CHAT_MSG_PARTY_LEADER")
 events:RegisterEvent("CHAT_MSG_RAID")
 events:RegisterEvent("CHAT_MSG_RAID_LEADER")
 events:RegisterEvent("CHAT_MSG_ADDON")
+events:RegisterEvent("CHAT_MSG_SYSTEM")
+pcall(events.RegisterEvent,events,"GUILD_ROSTER_UPDATE")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("PARTY_LOOT_METHOD_CHANGED")
 local function responseToken(message)
@@ -587,7 +704,9 @@ local function responseToken(message)
 end
 events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  local request=responseToken(msg)
- if event=="INSPECT_READY" then
+ if event=="GUILD_ROSTER_UPDATE" then if workspace.view and f.page=="Council Members" then refresh() end; return
+ elseif event=="CHAT_MSG_SYSTEM" then workspace.systemRoll(msg); return
+ elseif event=="INSPECT_READY" then
   if pending and msg==pending.guid then
    local u=raidUnit(pending.name); local value="Unavailable"
    if u and UnitGUID(u)==pending.guid then local ok,result=pcall(equipped,pending.link,u); if ok then value=result else value="Equipment API error" end end
@@ -595,10 +714,9 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   end
   return
  elseif event=="GET_ITEM_INFO_RECEIVED" then
-  local texture=lootIcon(item:GetText()); if texture then icon:SetTexture(texture) end
   if active and not test then for n,req in pairs(responses) do if req~="-" and isMe(n) then local g=equipped(sessionLink or incoming); if g~="Unavailable" and g~="Item slot unavailable" and g~=gear[n] then gear[n]=g; if sessionID then send("GEAR\t"..sessionID.."\t"..g) end end end end; refresh() end; return
  elseif event=="PLAYER_LOGIN" then
-  if C_Timer and C_Timer.After then C_Timer.After(8,guildVersionCheck) else guildVersionCheck() end
+  if C_Timer and C_Timer.After then C_Timer.After(8,function() guildVersionCheck(); workspace.requestRoster(); if IsInGuild() and not workspace.owner() then send("POLREQ\t0\t0","GUILD") end end) else guildVersionCheck(); workspace.requestRoster() end
   return
  elseif event=="ADDON_LOADED" then
   if msg~=addon then return end
@@ -608,17 +726,19 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
   f:SetScale(GREEDLootDB.scale or 1)
   f:SetSize(math.max(1140,math.min(1600,tonumber(GREEDLootDB.width) or 1140)),math.max(610,math.min(1100,tonumber(GREEDLootDB.height) or 610)))
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
-  raidAnnouncement.permissions()
+  raidAnnouncement.permissions(); permissions(); refresh()
  elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LOOT_METHOD_CHANGED" then
   permissions()
-  if active and not test and not authorized(host) then clearLoot() end
-  if not IsInGroup() and not test and active then clearLoot() end
+  if active and not test and (not authorized(host) or not IsInGroup() or not raidUnit(host)) then workspace.batch.started=false; clearLoot() end
+  if active and not test then for voter in pairs(ballots) do if not raidUnit(voter) then ballots[voter]=nil end end end
+  refresh()
  elseif event=="CHAT_MSG_ADDON" then
   if msg~=prefix or (channel~="RAID" and channel~="PARTY" and channel~="GUILD") or type(sender)~="string" or type(author)~="string" then return end
   local op,id,data=sender:match("^([^\t]+)\t([^\t]+)\t?(.*)$")
   if not op then return end
   if op=="ANNOUNCE" then if (channel=="GUILD" or raidUnit(author)) and authorized(author) then raidAnnouncement.show(author,id,data) end; return end
   if channel=="GUILD" then
+   if workspace.policyMessage(op,id,data,author) then return end
    if not isMe(author) and data:match("^%d+%.%d+%.%d+$") then
     if op=="UPDATE_QUERY" then noticeVersion(data); if newerVersion(version,data) then send("UPDATE_REPLY\t0\t"..version,"GUILD") end
     elseif op=="UPDATE_REPLY" then noticeVersion(data) end
@@ -658,29 +778,51 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    end
    return
   end
-  if op=="START" and authorized(author) and not isMe(author) and data:find("|Hitem:",1,true) then
-   sessionID=id; host=author; incoming=data; sessionLink=data; item:SetText(data); responses={}; notes={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; offset=0; active=true; test=false; permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
-  elseif id==sessionID and active and not test then
-   if op=="VIEWGEAR" and authorized(author) and short(author)==short(host) then local n,g=data:match("^([^\t]+)\t(.*)$"); if n and responses[n] then gear[n]=g; refresh() end
-   elseif op=="GEAR" then for n in pairs(responses) do if short(n)==short(author) then gear[n]=data end end; refresh()
-   elseif op=="END" and short(author)==short(host) then clearLoot() end
+  if op=="START" and authorized(author) and raidUnit(author) and not isMe(author) and data:find("|Hitem:",1,true) then
+   if active and short(host)~=short(author) then return end
+   if active and sessionLink==data and short(host)==short(author) and not sessionID then
+    sessionID=id; if workspace.upgradeNoticeSession then workspace.upgradeNoticeSession() end; refresh(); return
+   end
+   if active and sessionID==id then return end
+   sessionID=id; host=author; incoming=data; sessionLink=data; responses={}; notes={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; active=true; test=false; workspace.rolls={}; workspace.rollAsked=false
+   permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then if workspace.page then workspace.page("Loot Council") end; f:Show() end
+  elseif id==sessionID and active and not test and raidUnit(author) then
+   local fromHost=authorized(author) and short(author)==short(host)
+   if op=="VIEWGEAR" and fromHost then local n,g=data:match("^([^\t]+)\t(.*)$"); n=n and workspace.candidateName(n); if n and responses[n] then gear[n]=g; refresh() end
+   elseif op=="GEAR" then local n=workspace.candidateName(author); if responses[n]~="-" then gear[n]=data; refresh() end
+   elseif (op=="COUNCIL" or op=="COUNCILSET") and fromHost then
+    local gained=false
+    for n in data:gmatch("[^\t]+") do local k=short(n); if k and raidUnit(k) then liveCouncil[k]=true; if isMe(k) then gained=true end end end
+    refresh(); if gained and not GREEDLootDB.quiet and not InCombatLockdown() then f:Show() end
+   elseif op=="VOTE" and council(author) then
+    if data=="-" then ballots[short(author)]=nil
+    else for n,req in pairs(responses) do if short(n)==data and req~="-" then ballots[short(author)]=data; break end end end
+    refresh()
+   elseif op=="RESPSET" and fromHost then
+    local n,req=data:match("^([^\t]+)\t([^\t]+)$")
+    if n and raidUnit(n) and ({["++"]=true,["+"]=true,OS=true,["-"]=true})[req] then n=workspace.candidateName(n); workspace.setResponse(n,req,notes[n]) end
+   elseif op=="ROLLCLEAR" and fromHost then workspace.rolls={}; refresh()
+   elseif op=="ROLLRESET" and fromHost then workspace.rolls[workspace.candidateName(data)]=nil; refresh()
+   elseif op=="ROLLVAL" and fromHost then
+    local n,v,kind=data:match("^([^\t]+)\t(%d+)\t([GP])$"); v=tonumber(v)
+    if n and raidUnit(n) and v and v>=1 and v<=100 then workspace.rolls[workspace.candidateName(n)]={value=v,generated=kind=="G"}; refresh() end
+   elseif op=="END" and fromHost then clearLoot() end
   end
   return
- elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) then
+ elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) and raidUnit(sender) then
   local link=msg:match("(|c%x+|Hitem:.-|h.-|h|r)")
+  if msg:find("[GREED] Award recorded:",1,true)==1 and active and short(host)==short(sender) and not isMe(sender) and not sessionID then clearLoot(); return end
   if link and msg:find("++ BiS",1,true) then
-   if sessionID and active and sessionLink==link and short(host)==short(sender) then return end
-   incoming=link; host=sender; sessionID=nil; ballots={}; liveCouncil={}
-   if true then
-    sessionLink=link; item:SetText(link); responses={}; notes={}; gear={}; votes={}; selected=nil; offset=0; active=true; test=false; refresh()
-    if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then f:Show() end
-   end
+   if isMe(sender) or (active and short(host)~=short(sender)) or (sessionID and active and sessionLink==link and short(host)==short(sender)) then return end
+   incoming=link; host=sender; sessionID=nil; ballots={}; liveCouncil={}; sessionLink=link; responses={}; notes={}; gear={}; votes={}; selected=nil; active=true; test=false; workspace.rolls={}; workspace.rollAsked=false
+   refresh()
+   if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then if workspace.page then workspace.page("Loot Council") end; f:Show() end
   end
- elseif (active or incoming) and not test and request and type(sender)=="string" then
-   notes[sender]=msg:match("^%s*%+%+?%s*(.-)%s*$") or ""
-   msg=request
-  responses[sender]=msg; if msg~="-" and not isMe(sender) and active then enqueue(sender) end; if isMe(sender) and msg~="-" then gear[sender]=equipped(incoming or sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[sender]) end end; if msg=="-" then for voter,candidate in pairs(ballots) do if candidate==short(sender) then ballots[voter]=nil end end end; refresh()
- elseif active and not test and type(msg)=="string" and type(sender)=="string" and responses[sender] and responses[sender]~="-" then
+ elseif active and not test and request and type(sender)=="string" and raidUnit(sender) then
+  local n=workspace.candidateName(sender)
+  workspace.setResponse(n,request,msg:match("^%s*%+%+?%s*(.-)%s*$") or "")
+ elseif active and not test and type(msg)=="string" and type(sender)=="string" and raidUnit(sender) then
+  sender=workspace.candidateName(sender); if not responses[sender] or responses[sender]=="-" then return end
   local supplied=links(msg); if #supplied>0 then
    local expected=slotsFor(sessionLink); local valid={}; for _,link in ipairs(supplied) do local actual=slotsFor(link); if expected and actual then for _,a in ipairs(actual) do for _,b in ipairs(expected) do if a==b then valid[#valid+1]=link; break end end end end end
    if #valid>0 then gear[sender]=table.concat(valid," / "); refresh() end
@@ -702,11 +844,11 @@ SlashCmdList.GREEDLOOT=function(msg)
   GREEDLootDB.admins[k]=arg=="add" and true or nil
   send("ADMIN\t0\t"..arg.."\t"..n); permissions(); print("GREED: "..arg.." "..n); return
  elseif cmd=="sound" then GREEDLootDB.muteRoll=not GREEDLootDB.muteRoll; print("GREED: Roll sound "..(GREEDLootDB.muteRoll and "off" or "on")); return end
- if not isMaster() and cmd~="" then print("GREED: Read-only viewer."); return end
+ if not isMaster() and cmd~="" and cmd~="respond" then print("GREED: Read-only viewer."); return end
  if cmd=="quiet" then
   GREEDLootDB.quiet=not GREEDLootDB.quiet; print("GREED: automatic popup "..(GREEDLootDB.quiet and "disabled" or "enabled"))
  elseif cmd=="respond" then
-  if incoming and IsInRaid() and (arg=="+" or arg=="++" or arg=="-" or arg=="OS") then
+  if incoming and groupChannel() and (arg=="+" or arg=="++" or arg=="-" or arg=="OS") then
    SendChatMessage(arg,groupChannel())
    if arg~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(incoming),groupChannel()) end
   end
@@ -715,19 +857,18 @@ SlashCmdList.GREEDLOOT=function(msg)
  elseif cmd=="gear" then
   if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),groupChannel()) end
  elseif cmd=="test" then
-  active=true; test=true; incoming=nil; sessionID=nil; ballots={}; sessionLink=nil; selected=nil; offset=0; votes={}; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
-  item:SetText("Example raid item")
+  if active and not test then print("GREED: Finish the current roll first."); return end
+  active=true; test=true; incoming=nil; sessionID=nil; ballots={}; sessionLink=nil; selected=nil; votes={}; workspace.rolls={}; workspace.rollAsked=false; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
   responses={["Example Priest"]="++",["Example Warrior"]="+",["Example Mage"]="-"}
-  refresh(); f:Show()
+  if workspace.page then workspace.page("Loot Council") end; refresh(); f:Show()
+ elseif cmd=="additem" then
+  if arg~="" then captureLink(arg) end; if workspace.page then workspace.page("Loot Queue") end; f:Show()
  elseif cmd=="council" then
-  if arg~="" then GREEDLootDB.council[arg]=not GREEDLootDB.council[arg] or nil end
-  print("GREED: Local council list (not synchronized):")
-  for name in pairs(GREEDLootDB.council) do print(name) end
-  print("Use /greed council CharacterName to toggle membership.")
+  if workspace.page then workspace.page("Council Members") end; f:Show()
  else f:SetShown(not f:IsShown()) end
 end
-local tabs=CreateFrame("Frame",nil,f); tabs:SetPoint("TOPLEFT",12,-70); tabs:SetSize(876,34); f.tabs=tabs
-local extra=CreateFrame("Frame",nil,f); extra:SetPoint("TOPLEFT",12,-108); extra:SetPoint("BOTTOMRIGHT",-12,12); f.extra=extra; extra:Hide()
+local tabs=CreateFrame("Frame",nil,f); tabs:SetPoint("TOPLEFT",12,-47); tabs:SetSize(920,34); f.tabs=tabs
+local extra=CreateFrame("Frame",nil,f); extra:SetPoint("TOPLEFT",12,-88); extra:SetPoint("BOTTOMRIGHT",-12,12); f.extra=extra; extra:Hide()
 local info=label(extra,"",12,-12); info:SetWidth(840); info:SetJustifyH("LEFT")
 local entry=CreateFrame("EditBox",nil,extra,"InputBoxTemplate"); entry:SetSize(300,30); entry:SetPoint("TOPLEFT",12,-52); entry:SetAutoFocus(false)
 -- Daily history uses local client calendar dates; older awards remain saved.
@@ -798,7 +939,7 @@ local function renderLoot()
  for i,b in ipairs(lootButtons) do b:Hide() end
  for i,link in ipairs(detected) do
   local b=lootButtons[i]
-  if not b then b=button(lootPicker,"",0,-(i-1)*34,650,function(self) if not isMaster() or active then print("GREED: Finish the current roll first."); return end; insertLootLink(self.link); f.page="Loot Council"; extra:Hide(); body:Show() end); lootButtons[i]=b; b:HookScript("OnEnter",function(self) showGearTip(self,self.link) end); b:HookScript("OnLeave",hideTips) end
+  if not b then b=button(lootPicker,"",0,-(i-1)*34,650,function(self) if insertLootLink(self.link,"Detected loot") then workspace.page("Loot Queue") end end); lootButtons[i]=b; b:HookScript("OnEnter",function(self) showGearTip(self,self.link) end); b:HookScript("OnLeave",hideTips) end
   b.link=link; b:SetText(link); b:Show()
  end
 end
@@ -832,14 +973,14 @@ f.chimeCheck:Hide()
 local function page(name)
  if not isMaster() then return end
  for n,b in pairs(f.tabButtons or {}) do b.greedActive=n==name; b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .40,n==name and .65 or .34,n==name and .36 or .24,1) end
- f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and not mini)
+ f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and name~="Loot Queue" and name~="Council Members" and not mini); if workspace.view then workspace.view.queuePage:SetShown(name=="Loot Queue" and not mini); workspace.view.policyPage:SetShown(name=="Council Members" and not mini) end
  historyScroll:Hide(); lootPicker:Hide(); versionText:Hide(); versionButton:Hide(); f.chimeCheck:Hide()
- entry:SetShown(name=="Council Members")
+ entry:Hide()
  for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
- if name=="Council Members" then
-  local names={}; for n in pairs(GREEDLootDB.council or {}) do names[#names+1]=n end; table.sort(names)
-  info:SetText("Local council members: "..table.concat(names,", ").."\nEnter a character name to toggle membership.")
-  f.extraButtons[1]:Show()
+ if name=="Loot Council" or name=="Loot Queue" then
+  if workspace.view then workspace.view:Refresh(name=="Loot Queue") end
+ elseif name=="Council Members" then
+  workspace.requestRoster(); if workspace.view then workspace.view:Refresh() end
  elseif name=="Detected loot" then
   info:SetText("Detected rare and epic loot - select an item to prepare its announcement."); lootPicker:Show(); renderLoot()
  elseif name=="Versions" then
@@ -851,19 +992,23 @@ local function page(name)
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
   local loaded=(C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
   if loaded and loaded("ForeverLevelingBiS") then info:SetText(info:GetText().."\nForeverLevelingBiS detected. Automatic spec scoring not connected.") end
-  for i=2,4 do f.extraButtons[i]:Show() end
+  for i=2,5 do f.extraButtons[i]:Show() end
  end
 end
 f.extraButtons={
- button(extra,"Toggle member",330,-52,140,function() local n=entry:GetText():match("^%s*(.-)%s*$"); if n~="" then GREEDLootDB.council[n]=not GREEDLootDB.council[n] or nil; entry:SetText(""); page("Council Members") end end),
+ button(extra,"Council permissions",330,-52,140,function() page("Council Members") end),
  button(extra,"Scale -",12,-60,100,function() f:SetScale(math.max(.65,f:GetScale()-.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
  button(extra,"Scale +",122,-60,100,function() f:SetScale(math.min(1.5,f:GetScale()+.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
- button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end)
+ button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end),
+ button(extra,"Council members",382,-60,150,function() page("Council Members") end)
 }
-for i,name in ipairs({"Loot Council","History","Settings","Detected loot","Versions"}) do local tabName=name; button(tabs,tabName,(i-1)*170,0,160,function() page(tabName) end) end
+workspace.page=page
+f.tabButtons={}
+for i,name in ipairs({"Loot Council","Loot Queue","History","Settings","Council Members","Detected loot","Versions"}) do
+ local tabName=name
+ f.tabButtons[name]=button(tabs,tabName,(i-1)*130,0,122,function() page(tabName) end)
+end
 f.page="Loot Council"
-local footer=label(body,"Developed by Mr Nippy",16,-460,"GameFontDisableSmall")
-footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",16,14); footer:SetTextColor(.55,.56,.59)
 f:SetResizable(true)
 if f.SetResizeBounds then f:SetResizeBounds(1140,610,1600,1100) elseif f.SetMinResize then f:SetMinResize(1140,610); if f.SetMaxResize then f:SetMaxResize(1600,1100) end end
 grip=CreateFrame("Button",nil,f)
@@ -880,8 +1025,7 @@ grip:SetScript("OnMouseUp",stopResize)
 grip:SetScript("OnHide",stopResize)
 f:SetScript("OnSizeChanged",function(_,w,h)
  if mini then return end
- comparison:SetWidth(w-270); info:SetWidth(w-60)
- for _,b in ipairs(rows) do b:SetWidth(w-270); b.cols[3]:SetWidth(w-760) end; refresh()
+ info:SetWidth(w-60); if workspace.view then workspace.view:Layout() end; refresh()
 end)
 f:Hide()
 
@@ -978,16 +1122,6 @@ local function rollCard(parent,w,h)
  b:SetScript("OnHide",function(self) self.pinned=false; if gearTip:GetOwner()==self then hideTips() end end)
  b:Hide(); return b
 end
-local preview=rollCard(body,210,235)
-preview:SetPoint("TOPRIGHT",body,"TOPRIGHT",-8,-78)
-preview.title:ClearAllPoints(); preview.title:SetPoint("TOP",0,-12)
-preview.name:ClearAllPoints(); preview.name:SetPoint("TOP",0,-38)
-preview.name:SetWidth(186); preview.name:SetJustifyH("CENTER"); preview.name:SetWordWrap(true)
-preview.pic:ClearAllPoints(); preview.pic:SetPoint("CENTER",0,-20); preview.pic:SetSize(100,100)
-local hint=label(preview,"Hover to inspect",0,0)
-hint:ClearAllPoints(); hint:SetPoint("BOTTOM",0,14); hint:SetTextColor(.65,.68,.73)
-preview:SetScript("OnEnter",function(self) showGearTip(self,self.link) end)
-preview:SetScript("OnLeave",function(self) if not self.pinned then gearTip:Hide() end end)
 local notice=rollCard(UIParent,350,146); notice:SetFrameStrata("HIGH"); launcher.notice=notice
 notice.pic:ClearAllPoints(); notice.pic:SetPoint("TOPLEFT",10,-10); notice.pic:SetSize(40,40)
 notice.title:ClearAllPoints(); notice.title:SetPoint("TOPLEFT",60,-9)
@@ -1012,6 +1146,9 @@ for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-
 end
 local lastRoll
 local sounded={}
+function workspace.upgradeNoticeSession()
+ if sessionID and sessionLink then lastRoll=sessionID..sessionLink; sounded[short(host)..":"..sessionID]=true end
+end
 local function fillCard(b,link,title)
  b.link=link; b.title:SetText(title); b.name:SetText(link); b.pic:SetTexture(lootIcon(link) or "Interface\\Icons\\INV_Misc_QuestionMark")
 end
@@ -1024,8 +1161,7 @@ notice:SetClampedToScreen(true)
 notice:SetScript("OnUpdate",anchorNotice)
 updateRollUI=function()
  local link=active and not test and sessionLink
- if not link then lastRoll=nil; sounded.fallback=nil; preview:Hide(); notice:Hide(); return end
- fillCard(preview,link,"Currently rolling"); preview:Show()
+ if not link then lastRoll=nil; sounded.fallback=nil; notice:Hide(); return end
  local key=(sessionID or tostring(host))..link
  if key~=lastRoll then
   lastRoll=key; note:SetText(""); feedback:SetText(""); fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show()
@@ -1036,3 +1172,33 @@ updateRollUI=function()
   if not already and not GREEDLootDB.muteRoll and PlaySoundFile then pcall(PlaySoundFile,"Interface\\AddOns\\GREED_LootCouncil\\Sounds\\LootChime.wav","Master") end
  end
 end
+
+
+-- GREED's council workspace uses the original saved variables and transport.
+workspace.view=GREEDCreateCouncilWorkspace(f,body,{
+ isMaster=isMaster, canHost=workspace.canHost, canVote=workspace.canVote,
+ policy=function() local p=workspace.policy(); local _,ranks=workspace.guildRoster(); return p,ranks,workspace.guild(),workspace.owner() end,
+ changePolicy=workspace.changePolicy, syncPolicy=workspace.policySend, requestRoster=workspace.requestRoster, backSettings=function() page("Settings") end,
+ select=workspace.select, reward=workspace.reward, rewardMessage=workspace.rewardMessage,
+ start=announce, finish=workspace.endSession, vote=workspace.vote, override=workspace.override, roll=workspace.rollAction,
+ add=function(link,source,key) return insertLootLink(link,source,key) end,
+ remove=function(i) if isMaster() and lootQueue[i] then table.remove(lootQueue,i); refresh() end end,
+ move=function(i,delta) if isMaster() and lootQueue[i] and lootQueue[i+delta] then lootQueue[i],lootQueue[i+delta]=lootQueue[i+delta],lootQueue[i]; refresh() end end,
+ clear=function() if isMaster() then for i=#lootQueue,1,-1 do lootQueue[i]=nil end; refresh() end end,
+ openQueue=function() page("Loot Queue") end,
+ info=safeItemInfo, icon=lootIcon, class=classFor, tooltip=showGearTip, hideTooltip=hideTips,
+ snapshot=function()
+  local members={}
+  for _,name in ipairs(workspace.names()) do
+   members[#members+1]={name=name,response=responses[name],gear=gear[name],note=notes[name],votes=workspace.voteCount(name),roll=workspace.rolls[name],voted=ballots[short(mine())]==short(name),duplicate=duplicate(name)}
+  end
+  local councilNames={}
+  if active and not test then for n in pairs(liveCouncil) do councilNames[#councilNames+1]=n end
+  elseif GREEDLootDB then local p=workspace.policy(); for n in pairs(p and p.names or GREEDLootDB.council or {}) do councilNames[#councilNames+1]=n end; for n in pairs(p and p.ranks or {}) do councilNames[#councilNames+1]="Rank: "..n end end
+  table.sort(councilNames)
+  return {id=sessionID,active=active,test=test,link=sessionLink,selected=selected,host=host or mine(),members=members,queue=lootQueue,batch=workspace.batch,council=table.concat(councilNames,", "),usedBags=workspace.usedBags}
+ end
+})
+permissions()
+if isMaster() then page("Loot Council") end
+refresh()
