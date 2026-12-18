@@ -159,8 +159,8 @@ function GREEDCreateCouncilWorkspace(root,body,api)
  end
  local divider=line(main,10,-37,500)
  local function columns(w)
-  local fixed={0,98,66,48,57,0,60}
-  local variable=math.max(220,w-329)
+  local fixed={0,131,66,48,57,0,60}
+  local variable=math.max(220,w-362)
   fixed[1]=math.floor(variable*.57); fixed[6]=variable-fixed[1]
   local result,x={},0
   for i,width in ipairs(fixed) do result[i]={x=x,w=width}; x=x+width end
@@ -176,10 +176,9 @@ function GREEDCreateCouncilWorkspace(root,body,api)
   if api.canHost() then
    option("Reward Item",function() api.reward(m.name) end,eligible)
    option("Reward + Message",function() api.rewardMessage(m.name) end,eligible)
-   option("Set response: BiS",function() api.override(m.name,"++") end)
-   option("Set response: Upgrade",function() api.override(m.name,"+") end)
-   option("Set response: Offspec",function() api.override(m.name,"OS") end)
-   option("Set response: Pass",function() api.override(m.name,"-") end)
+   for _,choice in ipairs(api.responseChoices()) do
+    local id=choice.id; option("Set response: "..choice.label,function() api.override(m.name,id) end)
+   end
    option("Ask this player to roll",function() api.roll("one",m.name) end)
   end
   if #opts>0 then V.menu:Open(row.action,opts) end
@@ -212,9 +211,8 @@ function GREEDCreateCouncilWorkspace(root,body,api)
   row.cells[6]:SetWordWrap(false)
   self.rows[i]=row; return row
  end
- local reqText={["++"]="BiS",["+"]="Upgrade",OS="Offspec",["-"]="Pass"}
- local rank={["++"]=1,["+"]=2,OS=3,["-"]=4}
  function V:RenderCouncil(state)
+  local choices,rank={},{}; for i,v in ipairs(api.responseChoices()) do choices[v.id]=v; rank[v.id]=i end
   local members=state.members; local w=math.max(740,main:GetWidth()-38); local cols=columns(w)
   for i,b in ipairs(headings) do at(b,main,10+cols[i].x+4,-9,cols[i].w-5,24) end
   divider:SetWidth(w)
@@ -227,7 +225,7 @@ function GREEDCreateCouncilWorkspace(root,body,api)
    elseif self.sort=="roll" then return -(m.roll and m.roll.value or -1)
    elseif self.sort=="upgrade" then return -(m.delta or -10000)
    elseif self.sort=="note" then return (m.note or ""):lower()
-   else return rank[m.response] or 5 end
+   else return rank[m.response] or 99 end
   end
   table.sort(members,function(a,b) local x,y=value(a),value(b); if x==y then return a.name<b.name end; if self.reverse then return x>y else return x<y end end)
   for i,m in ipairs(members) do
@@ -241,8 +239,9 @@ function GREEDCreateCouncilWorkspace(root,body,api)
    local cc=cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
    row.cells[1]:SetTextColor(cc and cc.r or .9,cc and cc.g or .9,cc and cc.b or .9)
    for j=1,6 do local x=cols[j].x+(j==1 and 30 or 4); at(row.cells[j],row,x,0,math.max(12,cols[j].w-(j==1 and 34 or 8)),33) end
-   row.cells[1]:SetText(m.name); row.cells[2]:SetText(reqText[m.response] or "Waiting")
-   if m.response=="++" then row.cells[2]:SetTextColor(.42,.85,.53) elseif m.response=="+" then row.cells[2]:SetTextColor(unpack(gold)) else row.cells[2]:SetTextColor(unpack(muted)) end
+   row.cells[1]:SetText(m.name); local choice=choices[m.response]
+   row.cells[2]:SetText(choice and choice.label or (m.response or "Waiting"))
+   if choice then row.cells[2]:SetTextColor(GREEDResponses.rgb(choice.color)) else row.cells[2]:SetTextColor(unpack(muted)) end
    row.cells[3]:SetText(signed(m.delta)); row.cells[3]:SetTextColor(m.delta and m.delta>0 and .45 or .68,m.delta and m.delta>0 and .86 or .70,.60)
    row.cells[4]:SetText(tostring(m.votes or 0)..(m.voted and "*" or "")); row.cells[4]:SetTextColor(unpack(m.voted and gold or text))
    row.cells[5]:SetText(m.roll and (tostring(m.roll.value)..(m.roll.generated and " G" or "")) or "—")

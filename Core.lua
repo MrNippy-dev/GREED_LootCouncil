@@ -125,6 +125,17 @@ local function insertLootLink(link,source,bagKey)
  if refresh then refresh() end
  return true
 end
+function workspace.choices()
+ return GREEDResponses.choices(workspace.responseRows)
+end
+function workspace.response(id)
+ return GREEDResponses.find(workspace.responseRows,id)
+end
+function workspace.beginResponses(rows,waiting)
+ workspace.responseRows=rows or GREEDResponses.defaults()
+ workspace.waitingResponses=waiting==true
+ workspace.autoRolled={}
+end
 local function groupChannel()
  if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
 end
@@ -342,7 +353,7 @@ local function leader() return isMaster() end
 local responses={}
 local notes={}
 local versions={}
-local version="1.5.1"
+local version="1.5.2"
 local updateSeen={}
 local function newerVersion(a,b)
  local x,y,z=a:match("^(%d+)%.(%d+)%.(%d+)$")
@@ -363,6 +374,23 @@ end
 local active=false
 local test=false
 local updateRollUI
+function workspace.applyConfig(id,author,rows)
+ if active and sessionID==id and short(host)==short(author) then
+  workspace.responseRows=rows; workspace.waitingResponses=false
+  if refresh then refresh() end
+ else
+  workspace.pendingConfig={id=id,author=author,rows=rows,at=GetTime()}
+ end
+end
+function workspace.takeConfig(id,author)
+ local p=workspace.pendingConfig
+ if p and p.id==id and short(p.author)==short(author) and GetTime()-p.at<60 then
+  workspace.pendingConfig=nil; return p.rows
+ end
+end
+function workspace.requestResponseConfig()
+ if workspace.waitingResponses and sessionID then send("RCREQ\t"..sessionID.."\t0") end
+end
 local function links(value)
  local out={}; for link in (value or ""):gmatch("(|Hitem:[^|]+|h.-|h)") do out[#out+1]=link end; return out
 end
@@ -459,8 +487,16 @@ local function announce()
  local entry=lootQueue[1]
  if not entry then print("GREED: Add an item to the Loot Queue first."); return false end
  local link=entry.link
- local id=tostring(time()).."-"..tostring(math.random(100000,999999))
- local message="[GREED] "..link.." - + Upgrade / ++ BiS / - Pass"
+ local id="r"..tostring(time()).."-"..tostring(math.random(100000,999999))
+ local configured=GREEDResponses.saved()
+ local cfg=GREEDResponses.pack(configured)
+ if not send("RCONFIG\t"..id.."\t"..cfg) then
+  if cfg~=GREEDResponses.pack(GREEDResponses.defaults()) then print("GREED: Could not send custom responses. Try again before starting."); return false end
+  id=id:sub(2)
+ end
+ local isCustom=cfg~=GREEDResponses.pack(GREEDResponses.defaults())
+ local message="[GREED] "..link..(isCustom and " - Choose a response in GREED" or " - + Upgrade / ++ BiS / - Pass")
+ if id:match("^r%d+%-%d+$")~=nil then message=message.." ["..id.."]" end
  if #message>255 then print("GREED: Item link too long to announce."); return false end
  -- The chat announcement is retained for older clients.
  if not pcall(SendChatMessage,message,groupChannel()) then print("GREED: Unable to announce item."); return false end
@@ -469,6 +505,7 @@ local function announce()
  if not workspace.batch.started then workspace.batch={awarded=0,skipped=0,started=true} end
  responses={}; notes={}; gear={}; votes={}; ballots={}; selected=nil; sessionLink=link; incoming=link; host=mine(); sessionID=id; liveCouncil={}; queue={}; workspace.rolls={}; workspace.rollAsked=false; workspace.rollTargets=nil
  liveCouncil=workspace.eligibleCouncil()
+ workspace.beginResponses(configured,false)
  active=true; test=false
  if not send("START\t"..sessionID.."\t"..link) then print("GREED: Addon sync unavailable; raid chat responses still work.") end
  do
@@ -486,7 +523,7 @@ end
 local function clearLoot()
  active=false; test=false; incoming=nil; sessionLink=nil; sessionID=nil; host=nil
  responses={}; notes={}; gear={}; votes={}; ballots={}; liveCouncil={}; queue={}; selected=nil
- workspace.rolls={}; workspace.rollAsked=false; workspace.rollTargets=nil
+ workspace.rolls={}; workspace.rollAsked=false; workspace.rollTargets=nil; workspace.beginResponses(nil,false)
  hideTips(); refresh()
 end
 function workspace.endSession()
@@ -507,7 +544,7 @@ local function recordAward(custom)
   if #announcement>255 then print("GREED: Winner message too long."); return end
   if not pcall(SendChatMessage,announcement,groupChannel()) then print("GREED: Could not announce reward."); return end
   GREEDLootDB.history=GREEDLootDB.history or {}
-  table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],time=time(),message=custom})
+  table.insert(GREEDLootDB.history,{item=sessionLink,recipient=selected,response=responses[selected],responseLabel=(workspace.response(responses[selected]) or {}).label,time=time(),message=custom})
   if sessionID then send("END\t"..sessionID) end
   workspace.batch.awarded=workspace.batch.awarded+1
  end
@@ -657,16 +694,23 @@ local function permissions()
  if f.tabs then f.tabs:SetShown(allowed and not mini) end
  if not allowed and not mini then f.page="Loot Council"; if f.extra then f.extra:Hide() end; if workspace.view then workspace.view.queuePage:Hide(); workspace.view.policyPage:Hide() end; body:Show() end
 end
-function workspace.setResponse(name,req,note)
- if not name then return end
+function workspace.setResponse(name,req,note,offerAuto)
+ if not name or not workspace.response(req) then return end
  responses[name]=req; notes[name]=note or ""
  if req=="-" then
   for voter,candidate in pairs(ballots) do if candidate==short(name) then ballots[voter]=nil end end
  else if isMaster() then enqueue(name) end; if isMe(name) then gear[name]=equipped(sessionLink); if sessionID then send("GEAR\t"..sessionID.."\t"..gear[name]) end end end
+ if offerAuto and workspace.canHost() and not test and workspace.response(req).auto and not workspace.autoRolled[short(name)] then
+  workspace.autoRolled[short(name)]=true
+  if not workspace.rolls[name] then
+   local value=math.random(1,100); workspace.rolls[name]={value=value,generated=true}
+   if sessionID then send("ROLLVAL\t"..sessionID.."\t"..name.."\t"..value.."\tG") end
+  end
+ end
  refresh()
 end
 function workspace.override(name,req)
- if not workspace.canHost() or not name or (not test and not raidUnit(name)) or not ({["++"]=true,["+"]=true,OS=true,["-"]=true})[req] then return end
+ if not workspace.canHost() or not name or (not test and not raidUnit(name)) or not workspace.response(req) then return end
  workspace.setResponse(name,req,notes[name])
  if not test and sessionID then send("RESPSET\t"..sessionID.."\t"..name.."\t"..req) end
 end
@@ -764,7 +808,7 @@ local function responseToken(message)
  local trimmed=message:match("^%s*(.-)%s*$")
  if trimmed:sub(1,2)=="++" then return "++" end
  if trimmed:sub(1,1)=="+" then return "+" end
- if trimmed=="-" or trimmed=="OS" then return trimmed end
+ if trimmed=="-" or trimmed=="OS" or trimmed:match("^R[1-6]$") then return trimmed end
 end
 events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  local request=responseToken(msg)
@@ -842,13 +886,28 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
    end
    return
   end
+  if op=="RCREQ" then
+   if workspace.canHost() and id==sessionID and raidUnit(author) and not isMe(author) then
+    local now=GetTime(); if not workspace.lastConfigSend or now-workspace.lastConfigSend>1 then
+     workspace.lastConfigSend=now; send("RCONFIG\t"..id.."\t"..GREEDResponses.pack(workspace.responseRows))
+    end
+   end
+   return
+  end
+  if op=="RCONFIG" then
+   if authorized(author) and raidUnit(author) and not isMe(author) and (not active or short(host)==short(author)) and id:match("^r%d+%-%d+$") then
+    local rows=GREEDResponses.unpack(data); if rows then workspace.applyConfig(id,author,rows) end
+   end
+   return
+  end
   if op=="START" and authorized(author) and raidUnit(author) and not isMe(author) and data:find("|Hitem:",1,true) then
    if active and short(host)~=short(author) then return end
    if active and sessionLink==data and short(host)==short(author) and not sessionID then
-    sessionID=id; if workspace.upgradeNoticeSession then workspace.upgradeNoticeSession() end; refresh(); return
+    sessionID=id; local configured=workspace.takeConfig(id,author); if configured or id:match("^r%d+%-%d+$")~=nil then workspace.beginResponses(configured,not configured and id:match("^r%d+%-%d+$")~=nil); workspace.requestResponseConfig() end; if workspace.upgradeNoticeSession then workspace.upgradeNoticeSession() end; refresh(); return
    end
    if active and sessionID==id then return end
    sessionID=id; host=author; incoming=data; sessionLink=data; responses={}; notes={}; gear={}; ballots={}; votes={}; liveCouncil={}; selected=nil; active=true; test=false; workspace.rolls={}; workspace.rollAsked=false
+   local configured=workspace.takeConfig(id,author); workspace.beginResponses(configured,not configured and id:match("^r%d+%-%d+$")~=nil); workspace.requestResponseConfig()
    permissions(); refresh(); if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then if workspace.page then workspace.page("Loot Council") end; f:Show() end
   elseif id==sessionID and active and not test and raidUnit(author) then
    local fromHost=authorized(author) and short(author)==short(host)
@@ -862,9 +921,12 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
     if data=="-" then ballots[short(author)]=nil
     else for n,req in pairs(responses) do if short(n)==data and req~="-" then ballots[short(author)]=data; break end end end
     refresh()
+   elseif op=="RESPONSE" and not workspace.waitingResponses and not isMe(author) then
+    local req,note=data:match("^([^\t]+)\t(.*)$")
+    if req and workspace.response(req) and #note<=80 and not note:find("[%c|]") then workspace.setResponse(workspace.candidateName(author),req,note,true) end
    elseif op=="RESPSET" and fromHost then
     local n,req=data:match("^([^\t]+)\t([^\t]+)$")
-    if n and raidUnit(n) and ({["++"]=true,["+"]=true,OS=true,["-"]=true})[req] then n=workspace.candidateName(n); workspace.setResponse(n,req,notes[n]) end
+    if n and raidUnit(n) and workspace.response(req) then n=workspace.candidateName(n); workspace.setResponse(n,req,notes[n]) end
    elseif op=="ROLLCLEAR" and fromHost then workspace.rolls={}; refresh()
    elseif op=="ROLLRESET" and fromHost then workspace.rolls[workspace.candidateName(data)]=nil; refresh()
    elseif op=="ROLLVAL" and fromHost then
@@ -876,15 +938,23 @@ events:SetScript("OnEvent",function(_,event,msg,sender,channel,author)
  elseif type(msg)=="string" and type(sender)=="string" and msg:sub(1,8)=="[GREED] " and authorized(sender) and raidUnit(sender) then
   local link=msg:match("(|c%x+|Hitem:.-|h.-|h|r)")
   if msg:find("[GREED] Award recorded:",1,true)==1 and active and short(host)==short(sender) and not isMe(sender) and not sessionID then clearLoot(); return end
-  if link and msg:find("++ BiS",1,true) then
-   if isMe(sender) or (active and short(host)~=short(sender)) or (sessionID and active and sessionLink==link and short(host)==short(sender)) then return end
-   incoming=link; host=sender; sessionID=nil; ballots={}; liveCouncil={}; sessionLink=link; responses={}; notes={}; gear={}; votes={}; selected=nil; active=true; test=false; workspace.rolls={}; workspace.rollAsked=false
+  local announcedID=msg:match("%[(r%d+%-%d+)%]$")
+  if link and (announcedID or msg:find("++ BiS",1,true)) then
+   if isMe(sender) or (active and short(host)~=short(sender)) or (sessionID and active and sessionLink==link and short(host)==short(sender) and (not announcedID or sessionID==announcedID)) then return end
+   if active and sessionID==announcedID and announcedID then return end
+   incoming=link; host=sender; sessionID=announcedID; ballots={}; liveCouncil={}; sessionLink=link; responses={}; notes={}; gear={}; votes={}; selected=nil; active=true; test=false; workspace.rolls={}; workspace.rollAsked=false
+   local configured=announcedID and workspace.takeConfig(announcedID,sender)
+   workspace.beginResponses(configured,not configured and announcedID~=nil); workspace.requestResponseConfig()
    refresh()
    if not GREEDLootDB.quiet and not InCombatLockdown() and isMaster() then if workspace.page then workspace.page("Loot Council") end; f:Show() end
   end
  elseif active and not test and request and type(sender)=="string" and raidUnit(sender) then
   local n=workspace.candidateName(sender)
-  workspace.setResponse(n,request,msg:match("^%s*%+%+?%s*(.-)%s*$") or "")
+  local choice=workspace.response(request); local original=GREEDResponses.find(nil,request)
+  if choice and original and choice.label==original.label and not workspace.waitingResponses then
+   local noteText=msg:match("^%s*%+%+?%s*(.-)%s*$") or ""
+   workspace.setResponse(n,request,noteText,true)
+  end
  elseif active and not test and type(msg)=="string" and type(sender)=="string" and raidUnit(sender) then
   sender=workspace.candidateName(sender); if not responses[sender] or responses[sender]=="-" then return end
   local supplied=links(msg); if #supplied>0 then
@@ -912,6 +982,7 @@ SlashCmdList.GREEDLOOT=function(msg)
  if cmd=="quiet" then
   GREEDLootDB.quiet=not GREEDLootDB.quiet; print("GREED: automatic popup "..(GREEDLootDB.quiet and "disabled" or "enabled"))
  elseif cmd=="respond" then
+  if active and not test and workspace.response(arg) and sessionID and sessionID:match("^r%d+%-%d+$")~=nil and workspace.submitResponse then workspace.submitResponse(arg); return end
   if incoming and groupChannel() and (arg=="+" or arg=="++" or arg=="-" or arg=="OS") then
    SendChatMessage(arg,groupChannel())
    if arg~="-" and not sessionID then SendChatMessage("[GREED GEAR] "..equipped(incoming),groupChannel()) end
@@ -922,7 +993,7 @@ SlashCmdList.GREEDLOOT=function(msg)
   if IsInRaid() and (arg~="" or incoming) then SendChatMessage("[GREED GEAR] "..equipped(arg~="" and arg or incoming),groupChannel()) end
  elseif cmd=="test" then
   if active and not test then print("GREED: Finish the current roll first."); return end
-  active=true; test=true; incoming=nil; sessionID=nil; ballots={}; sessionLink=nil; selected=nil; votes={}; workspace.rolls={}; workspace.rollAsked=false; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
+  workspace.beginResponses(nil,false); active=true; test=true; incoming=nil; sessionID=nil; ballots={}; sessionLink=nil; selected=nil; votes={}; workspace.rolls={}; workspace.rollAsked=false; gear={["Example Priest"]="Example staff",["Example Warrior"]="Example sword"}
   responses={["Example Priest"]="++",["Example Warrior"]="+",["Example Mage"]="-"}
   if workspace.page then workspace.page("Loot Council") end; refresh(); f:Show()
  elseif cmd=="additem" then
@@ -964,7 +1035,7 @@ local function renderHistory(reset)
    row:SetBackdropColor(.13,.14,.17,n%2==0 and .65 or 1)
    row:ClearAllPoints(); row:SetPoint("TOPLEFT",historyContent,"TOPLEFT",0,-y)
    row:SetWidth(width); row.text:SetWidth(width-20)
-   local request=({["++"]="BiS",["+"]="Upgrade",["OS"]="Off spec",["-"]="Pass"})[e.response] or e.response or ""
+   local request=e.responseLabel or ({["++"]="BiS",["+"]="Upgrade",["OS"]="Off spec",["-"]="Pass"})[e.response] or e.response or ""
    row.text:SetText(date("%H:%M:%S",e.time).."  |  "..(e.item or "?").."  ->  "..(e.recipient or "?").."  ("..request..")"..(e.message and e.message~="" and ("\n"..e.message) or ""))
    local height=math.max(34,row.text:GetStringHeight()+16)
    row:SetHeight(height); row:Show(); y=y+height+3
@@ -1034,12 +1105,16 @@ f.chimeCheck:SetPoint("TOPLEFT",12,-105)
 f.chimeCheck.text=label(f.chimeCheck,"Enable loot chime",32,-7)
 f.chimeCheck:SetScript("OnClick",function(self) GREEDLootDB.muteRoll=not self:GetChecked() end)
 f.chimeCheck:Hide()
+workspace.responseSettings=GREEDResponses.createSettings(extra,isMaster)
+workspace.attendanceCheck=CreateFrame("CheckButton",nil,extra,"UICheckButtonTemplate"); workspace.attendanceCheck:SetPoint("TOPLEFT",250,-105)
+workspace.attendanceCheck.text=label(workspace.attendanceCheck,"Record raid attendance",32,-7)
+workspace.attendanceCheck:SetScript("OnClick",function(self) if GREEDAttendance then GREEDAttendance.setEnabled(self:GetChecked()) end end); workspace.attendanceCheck:Hide()
 local function page(name)
  if not isMaster() then return end
  for n,b in pairs(f.tabButtons or {}) do b.greedActive=n==name; b:SetBackdropColor(n==name and .25 or .13,n==name and .21 or .14,n==name and .14 or .17,1); b:SetBackdropBorderColor(n==name and .82 or .40,n==name and .65 or .34,n==name and .36 or .24,1) end
  f.page=name; body:SetShown(name=="Loot Council" and not mini); extra:SetShown(name~="Loot Council" and name~="Loot Queue" and name~="Council Members" and not mini); if workspace.view then workspace.view.queuePage:SetShown(name=="Loot Queue" and not mini); workspace.view.policyPage:SetShown(name=="Council Members" and not mini) end
  historyScroll:Hide(); lootPicker:Hide(); versionText:Hide(); versionButton:Hide(); f.chimeCheck:Hide()
- entry:Hide()
+ entry:Hide(); workspace.responseSettings:Hide(); workspace.attendanceCheck:Hide()
  for _,b in ipairs(f.extraButtons or {}) do b:Hide() end
  if name=="Loot Council" or name=="Loot Queue" then
   if workspace.view then workspace.view:Refresh(name=="Loot Queue") end
@@ -1056,7 +1131,9 @@ local function page(name)
   info:SetText("Interface scale: "..math.floor(f:GetScale()*100+.5).."%   /   Automatic popup: "..(GREEDLootDB.quiet and "Off" or "On"))
   local loaded=(C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
   if loaded and loaded("ForeverLevelingBiS") then info:SetText(info:GetText().."\nForeverLevelingBiS detected. Automatic spec scoring not connected.") end
-  for i=2,5 do f.extraButtons[i]:Show() end
+  for i=2,6 do f.extraButtons[i]:Show() end
+  workspace.responseSettings:Open()
+  workspace.attendanceCheck:SetChecked(not GREEDAttendance or GREEDAttendance.enabled()); workspace.attendanceCheck:Show()
  end
 end
 f.extraButtons={
@@ -1064,7 +1141,8 @@ f.extraButtons={
  button(extra,"Scale -",12,-60,100,function() f:SetScale(math.max(.65,f:GetScale()-.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
  button(extra,"Scale +",122,-60,100,function() f:SetScale(math.min(1.5,f:GetScale()+.1)); GREEDLootDB.scale=f:GetScale(); page("Settings") end),
  button(extra,"Toggle popup",232,-60,140,function() GREEDLootDB.quiet=not GREEDLootDB.quiet; page("Settings") end),
- button(extra,"Council members",382,-60,150,function() page("Council Members") end)
+ button(extra,"Council members",382,-60,150,function() page("Council Members") end),
+ button(extra,"Attendance",542,-60,140,function() if GREEDAttendance then GREEDAttendance.toggle() end end)
 }
 workspace.page=page
 f.tabButtons={}
@@ -1195,20 +1273,51 @@ local noteHint=note:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); no
 local function updateNoteHint() noteHint:SetShown(note:GetText()=="" and not note:HasFocus()) end
 note:HookScript("OnTextChanged",updateNoteHint); note:HookScript("OnEditFocusGained",updateNoteHint); note:HookScript("OnEditFocusLost",updateNoteHint); note:HookScript("OnShow",updateNoteHint); updateNoteHint()
 local feedback=label(notice,"",10,-125); feedback:SetTextColor(.65,.68,.73)
-for i,choice in ipairs({{"Upgrade","+"},{"BiS","++"},{"Offspec","OS"},{"Pass","-"}}) do
- local token=choice[2]
- button(notice,choice[1],8+(i-1)*85,-90,80,function()
-  if not active or test or notice.link~=sessionLink or not host then feedback:SetText("Roll no longer active"); return end
-  if not groupChannel() then feedback:SetText("Join the loot group first"); return end
-  if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then feedback:SetText("Chat unavailable right now"); return end
-  local extra=note:GetText():gsub("[%c|]"," "); local msg=token
+workspace.noticeButtons={}
+function workspace.submitResponse(token)
+ if not active or test or workspace.waitingResponses or notice.link~=sessionLink or not host or not workspace.response(token) then feedback:SetText("Roll no longer active or loading"); return end
+ if not groupChannel() then feedback:SetText("Join the loot group first"); return end
+ if InCombatLockdown() or (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then feedback:SetText("Chat unavailable right now"); return end
+ local extra=note:GetText():gsub("[%c|]"," ")
+ if #extra>80 then feedback:SetText("Note is too long (80 bytes maximum)."); return end
+ local configured=sessionID and sessionID:match("^r%d+%-%d+$")~=nil
+ if configured then
+  if not send("RESPONSE\t"..sessionID.."\t"..token.."\t"..extra) then feedback:SetText("Unable to send response. Try again."); return end
+  workspace.setResponse(mine(),token,extra,true)
+ else
+  local msg=token
   if (token=="+" or token=="++") and extra~="" then msg=msg.." "..extra end
-  local ok=pcall(SendChatMessage,msg,groupChannel()); if not ok then feedback:SetText("Unable to send response"); return end
+  if not pcall(SendChatMessage,msg,groupChannel()) then feedback:SetText("Unable to send response"); return end
   if token~="-" and not sessionID then pcall(function() SendChatMessage("[GREED GEAR] "..equipped(sessionLink),groupChannel()) end) end
-  note:ClearFocus(); feedback:SetText("Requested: "..choice[1]); notice:Hide()
- end)
+ end
+ note:ClearFocus(); notice:Hide()
 end
+function workspace.renderNotice()
+ local choices=workspace.waitingResponses and {} or workspace.choices()
+ local width=500; local perRow=math.min(4,math.max(1,#choices))
+ for _,choice in ipairs(choices) do if #choice.label>12 then perRow=math.min(perRow,3); break end end
+ local cell=math.floor((width-20-(perRow-1)*5)/perRow)
+ notice:SetWidth(width); notice.name:SetWidth(width-70); note:SetWidth(width-40)
+ notice:SetHeight(125+math.max(1,math.ceil(#choices/perRow))*35)
+ for i,choice in ipairs(choices) do
+  local b=workspace.noticeButtons[i]
+  if not b then
+   b=button(notice,"",0,0,90,function(self) workspace.submitResponse(self.responseID) end)
+   b:SetScript("OnEnter",function(self) local r,g,bl=GREEDResponses.rgb(self.responseColor); self:SetBackdropBorderColor(r,g,bl,1); self:SetBackdropColor(r*.35,g*.35,bl*.35,1) end)
+   b:SetScript("OnLeave",function(self) local r,g,bl=GREEDResponses.rgb(self.responseColor); self:SetBackdropBorderColor(r,g,bl,1); self:SetBackdropColor(r*.20,g*.20,bl*.20,1) end)
+   workspace.noticeButtons[i]=b
+  end
+  b.responseColor=choice.color; b.responseID=choice.id; b:SetText(choice.label); b:SetWidth(cell); b:ClearAllPoints(); b:SetPoint("TOPLEFT",10+((i-1)%perRow)*(cell+5),-90-math.floor((i-1)/perRow)*35)
+  local r,g,bl=GREEDResponses.rgb(choice.color)
+  b:SetBackdropColor(r*.20,g*.20,bl*.20,1); b:SetBackdropBorderColor(r,g,bl,1); b:GetFontString():SetTextColor(r,g,bl); b:GetFontString():SetWidth(cell-8); b:GetFontString():SetWordWrap(false); b:Show()
+ end
+ for i=#choices+1,#workspace.noticeButtons do workspace.noticeButtons[i]:Hide() end
+ feedback:ClearAllPoints(); feedback:SetPoint("BOTTOMLEFT",10,10)
+ if workspace.waitingResponses then feedback:SetText("Waiting for loot master's response settings…") else feedback:SetText("") end
+end
+notice:SetScript("OnHide",function(self) note:ClearFocus(); self.pinned=false; if gearTip:GetOwner()==self then hideTips() end end)
 local lastRoll
+workspace.noticeConfig=nil
 local sounded={}
 function workspace.upgradeNoticeSession()
  if sessionID and sessionLink then lastRoll=sessionID..sessionLink; sounded[short(host)..":"..sessionID]=true end
@@ -1218,29 +1327,40 @@ local function fillCard(b,link,title)
 end
 local function anchorNotice()
  notice:ClearAllPoints()
+ if not launcher:IsShown() then notice:SetPoint("TOP",UIParent,"TOP",0,-180); return end
  local x=launcher:GetCenter(); local width=UIParent:GetWidth()
  if x and x>width/2 then notice:SetPoint("RIGHT",launcher,"LEFT",-8,0) else notice:SetPoint("LEFT",launcher,"RIGHT",8,0) end
 end
 notice:SetClampedToScreen(true)
-notice:SetScript("OnUpdate",anchorNotice)
+notice:SetScript("OnUpdate",function(self,elapsed)
+ anchorNotice()
+ if workspace.waitingResponses then
+  workspace.configRetry=(workspace.configRetry or 0)+elapsed
+  if workspace.configRetry>=3 then workspace.configRetry=0; workspace.requestResponseConfig() end
+ end
+end)
 updateRollUI=function()
  local link=active and not test and sessionLink
  if not link then lastRoll=nil; sounded.fallback=nil; notice:Hide(); return end
  local key=(sessionID or tostring(host))..link
  if key~=lastRoll then
-  lastRoll=key; note:SetText(""); feedback:SetText(""); fillCard(notice,link,"New Roll!"); anchorNotice(); notice:Show(); notice:Raise()
+  lastRoll=key; note:SetText(""); feedback:SetText(""); fillCard(notice,link,"New Roll!")
+  workspace.noticeConfig=nil; workspace.renderNotice(); workspace.noticeConfig=workspace.responseRows; workspace.noticeWaiting=workspace.waitingResponses
+  anchorNotice(); if not GREEDLootDB.quiet then notice:Show(); notice:Raise() end
   local soundKey=sessionID and (short(host)..":"..sessionID) or nil
   local fallback=short(host)..":"..link
   local already=(soundKey and sounded[soundKey]) or (sounded.fallback==fallback)
   if soundKey then sounded[soundKey]=true; sounded.fallback=nil else sounded.fallback=fallback end
   if not already and not GREEDLootDB.muteRoll and PlaySoundFile then pcall(PlaySoundFile,"Interface\\AddOns\\GREED_LootCouncil\\Sounds\\LootChime.wav","Master") end
+ elseif workspace.noticeConfig~=workspace.responseRows or workspace.noticeWaiting~=workspace.waitingResponses then
+  workspace.renderNotice(); workspace.noticeConfig=workspace.responseRows; workspace.noticeWaiting=workspace.waitingResponses
  end
 end
 
 
 -- GREED's council workspace uses the original saved variables and transport.
 workspace.view=GREEDCreateCouncilWorkspace(f,body,{
- isMaster=isMaster, canHost=workspace.canHost, canVote=workspace.canVote,
+ isMaster=isMaster, canHost=workspace.canHost, canVote=workspace.canVote, responseChoices=workspace.choices,
  policy=function() local p=workspace.policy(); local members,ranks=workspace.guildRoster(); return p,ranks,workspace.guild(),workspace.owner(),members end,
  changePolicy=workspace.changePolicy, syncPolicy=function()
   workspace.requestRoster()
