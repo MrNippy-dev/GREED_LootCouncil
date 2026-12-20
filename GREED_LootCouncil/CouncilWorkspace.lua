@@ -270,7 +270,7 @@ function GREEDCreateCouncilWorkspace(root,body,api)
   local host=api.canHost(); local awardable=host and selectedMember and selectedMember.response and selectedMember.response~="-"
   reward:SetShown(host); rewardMessage:SetShown(host); enabled(reward,awardable); enabled(rewardMessage,awardable)
   rolls:SetShown(host); finish:SetShown(host); queueOpen:SetShown(api.isMaster())
-  footer:SetText(host and "Right-click a candidate for actions. G = generated roll." or (api.canVote() and "Right-click a candidate to vote." or "Select a candidate to compare equipment."))
+  footer:SetText(host and (state.test and "Right-click a candidate for actions." or ("Popup ready: "..(state.popupReady or 0).." / "..(state.popupTotal or total).." • /greed popups")) or (api.canVote() and "Right-click a candidate to vote." or "Select a candidate to compare equipment."))
  end
  -- Loot Queue shares the same left/right composition as the council.
  V.queuePage=CreateFrame("Frame",nil,root); V.queuePage:SetPoint("TOPLEFT",body,"TOPLEFT"); V.queuePage:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT"); V.queuePage:Hide()
